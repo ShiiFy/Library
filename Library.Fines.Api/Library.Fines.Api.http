@@ -1,6 +1,38 @@
-@Library.Fines.Api_HostAddress = http://localhost:5057
+﻿@baseUrl = https://localhost:7258
+@readerId = b49bab50-f560-4d97-8618-3ee9dbcac7c9
+@fineId = be8171b0-7808-4ba4-a014-9e6949b8cb6b
 
-GET {{Library.Fines.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+### Проверка приложения
+GET {{baseUrl}}/health
 
-###
+### Проверка соединения с БД
+GET {{baseUrl}}/ready
+
+### Создать штраф
+POST {{baseUrl}}/api/fines
+Content-Type: application/json
+
+{
+  "readerId": "{{readerId}}",
+  "loanId": "22222222-2222-4222-8222-222222222222",
+  "amount": 50.00,
+  "reason": "Просрочка возврата книги"
+}
+
+### Получить штраф
+GET {{baseUrl}}/api/fines/{{fineId}}
+
+### Все штрафы читателя
+GET {{baseUrl}}/api/fines?readerId={{readerId}}&page=1&pageSize=10
+
+### Только неоплаченные штрафы читателя
+GET {{baseUrl}}/api/fines?readerId={{readerId}}&status=Unpaid
+
+### Задолженность читателя
+GET {{baseUrl}}/api/fines/readers/{{readerId}}/debt
+
+### Отменить штраф
+POST {{baseUrl}}/api/fines/{{fineId}}/cancel
+
+### Некорректный размер страницы — ожидается 400
+GET {{baseUrl}}/api/fines?pageSize=0
