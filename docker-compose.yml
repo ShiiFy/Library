@@ -1,0 +1,114 @@
+name: library-readers
+
+x-library-service: &library-service
+  restart: unless-stopped
+  environment: &library-environment
+    ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+    Auth__InternalKey: ${LIBRARY_INTERNAL_KEY:?Set LIBRARY_INTERNAL_KEY in .env}
+    Auth__DemoSigningKey: ${LIBRARY_DEMO_SIGNING_KEY:-}
+    Auth__Authority: ${LIBRARY_AUTH_AUTHORITY:-}
+    Auth__Issuer: ${LIBRARY_AUTH_ISSUER:-}
+    Auth__SigningKey: ${LIBRARY_AUTH_SIGNING_KEY:-}
+    Auth__Audience: ${LIBRARY_AUTH_AUDIENCE:-library-api}
+    Auth__RoleClaim: ${LIBRARY_AUTH_ROLE_CLAIM:-role}
+    Demo__Inventory: ${LIBRARY_DEMO_INVENTORY:-false}
+    Jobs__IntervalSeconds: ${LIBRARY_JOB_SECONDS:-10}
+
+services:
+  readers:
+    <<: *library-service
+    build:
+      context: .
+      args:
+        PROJECT: Readers
+    ports:
+      - "127.0.0.1:5101:8080"
+    volumes:
+      - readers-data:/data
+
+  loans:
+    <<: *library-service
+    build:
+      context: .
+      args:
+        PROJECT: Loans
+    ports:
+      - "127.0.0.1:5102:8080"
+    volumes:
+      - loans-data:/data
+    environment:
+      <<: *library-environment
+      Services__Readers: http://readers:8080
+      Services__Reservations: http://reservations:8080
+      Services__Fines: http://fines:8080
+      Services__Notifications: http://notifications:8080
+      Services__Inventory: ${LIBRARY_INVENTORY_URL:-}
+      Loans__DurationSeconds: ${LIBRARY_LOAN_SECONDS:-1209600}
+      Loans__ReminderLeadSeconds: ${LIBRARY_REMINDER_SECONDS:-86400}
+
+  reservations:
+    <<: *library-service
+    build:
+      context: .
+      args:
+        PROJECT: Reservations
+    ports:
+      - "127.0.0.1:5103:8080"
+    volumes:
+      - reservations-data:/data
+    environment:
+      <<: *library-environment
+      Services__Readers: http://readers:8080
+      Services__Loans: http://loans:8080
+      Services__Notifications: http://notifications:8080
+      Services__Inventory: ${LIBRARY_INVENTORY_URL:-}
+      Reservations__PickupSeconds: ${LIBRARY_PICKUP_SECONDS:-172800}
+
+  fines:
+    <<: *library-service
+    build:
+      context: .
+      args:
+        PROJECT: Fines
+    ports:
+      - "127.0.0.1:5104:8080"
+    volumes:
+      - fines-data:/data
+    environment:
+      <<: *library-environment
+      Services__Payments: http://payments:8080
+      Services__Notifications: http://notifications:8080
+
+  payments:
+    <<: *library-service
+    build:
+      context: .
+      args:
+        PROJECT: Payments
+    ports:
+      - "127.0.0.1:5105:8080"
+    volumes:
+      - payments-data:/data
+    environment:
+      <<: *library-environment
+      Services__Fines: http://fines:8080
+      Services__Notifications: http://notifications:8080
+
+  notifications:
+    <<: *library-service
+    build:
+      context: .
+      args:
+        PROJECT: Notifications
+    ports:
+      - "127.0.0.1:5106:8080"
+    volumes:
+      - notifications-data:/data
+
+volumes:
+  readers-data:
+  loans-data:
+  reservations-data:
+  fines-data:
+  payments-data:
+  notifications-data:
