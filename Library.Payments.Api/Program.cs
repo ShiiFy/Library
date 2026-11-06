@@ -38,6 +38,7 @@ builder.Logging.AddJsonConsole(options =>
 builder.Services.AddCentralRequestLogging();
 builder.Services.AddHostedService<NotificationRelay>(sp=>new NotificationRelay(sp.GetRequiredService<IServiceScopeFactory>(),sp.GetRequiredService<IHttpClientFactory>(),sp.GetRequiredService<IConfiguration>(),sp.GetRequiredService<ILogger<NotificationRelay>>()){Read=async(sp,ct)=>{var db=sp.GetRequiredService<Library.Payments.Api.Data.PaymentsDbContext>();var rows=await db.Payments.AsNoTracking().Where(x=>x.Status=="Succeeded"||x.Status=="Rejected").ToListAsync(ct);return rows.Select(x=>new NotificationEvent(NotificationRelay.EventId(x.Id,x.Status),x.ReaderId,x.Status=="Succeeded"?"paymentSucceeded":"paymentFailed",$"Платёж {x.Id}: {x.Status}.")).ToList();}});
 var app = builder.Build();
+await app.MigrateLibraryDatabaseAsync<PaymentsDbContext>();
 app.UseLibraryAccess("Payments");
 app.UseCentralRequestLogging("Library.Payments.Api");
 app.Use(async (context, next) =>
@@ -49,7 +50,7 @@ app.Use(async (context, next) =>
     })) await next(context);
 });
 app.UseExceptionHandler();
-if (app.Environment.IsDevelopment()) app.MapOpenApi();
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("OpenApi:Enabled")) app.MapOpenApi();
 app.UseHttpsRedirection();
 app.UseAuthorization();
 app.MapControllers();

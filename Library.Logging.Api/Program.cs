@@ -20,10 +20,11 @@ builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tag
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(o => { o.IncludeScopes = true; o.UseUtcTimestamp = true; });
 var app = builder.Build();
+await app.MigrateLibraryDatabaseAsync<LoggingDbContext>();
 app.UseLibraryAccess("Logging");
 app.Use(async (context, next) => { context.Response.Headers["X-Request-ID"] = context.TraceIdentifier; using (app.Logger.BeginScope(new Dictionary<string, object> { { "service", "logging" }, { "requestId", context.TraceIdentifier } })) { await next(context); } });
 app.UseExceptionHandler();
-if (app.Environment.IsDevelopment()) app.MapOpenApi();
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("OpenApi:Enabled")) app.MapOpenApi();
 app.UseHttpsRedirection();
 app.MapControllers();
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });

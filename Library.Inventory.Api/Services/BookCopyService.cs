@@ -50,15 +50,19 @@ namespace Library.Inventory.Api.Services
                 "release" => "Available",
                 "return" => "Available",
                 "lost" => "Lost",
-                _ => throw new ApiException(400, "Допустимы reserve, checkout, release, return.")
+                _ => throw new ApiException(400, "Допустимы reserve, checkout, release, return, lost.")
             };
             var q = db.Items.Where(x => x.Id == id);
+            var reservationId = r.ReservationId ?? r.OperationId;
             q = r.Action switch
             {
                 "reserve" => q.Where(x => x.Status == "Available"),
-                "checkout" => q.Where(x => x.Status == "Available" || (x.Status == "Reserved" && x.OperationId == r.OperationId)),
-                "release" => q.Where(x => x.Status == "Reserved" && x.OperationId == r.OperationId),
-                _ => q.Where(x => x.Status == "OnLoan" && x.OperationId == r.OperationId)
+                "checkout" => q.Where(x => x.Status == "Available" ||
+                    (x.Status == "Reserved" && (x.OperationId == reservationId ||
+                        (r.ReservationId != null && x.OperationId == id)))),
+                // Existing copies may still use the copy ID as their operation ID.
+                "release" => q.Where(x => x.Status == "Reserved" && (x.OperationId == r.OperationId || x.OperationId == id)),
+                _ => q.Where(x => x.Status == "OnLoan" && (x.OperationId == r.OperationId || x.OperationId == id))
             };
             var changed = await q.ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, target).SetProperty(x => x.OperationId, (Guid?)r.OperationId), ct);
             var item = await db.Items.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new ApiException(404, "Экземпляр не найден.");

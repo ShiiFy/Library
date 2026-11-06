@@ -16,11 +16,13 @@ namespace Library.Observability
  public bool TryWrite(RequestLogEvent item)=>_channel.Writer.TryWrite(item);
  public IAsyncEnumerable<RequestLogEvent> ReadAsync(CancellationToken ct)=>_channel.Reader.ReadAllAsync(ct);
  }
- public sealed class RequestLogWorker(RequestLogQueue queue,IConfiguration configuration,ILogger<RequestLogWorker> logger):BackgroundService
+ public sealed class RequestLogWorker(RequestLogQueue queue,IHttpClientFactory factory,IConfiguration configuration,ILogger<RequestLogWorker> logger):BackgroundService
  {
  protected override async Task ExecuteAsync(CancellationToken stoppingToken)
  {
- using var client=new HttpClient {BaseAddress=new Uri(configuration["Services:LoggingBaseUrl"]??"https://localhost:7265"),Timeout=TimeSpan.FromSeconds(3)};
+ using var client=factory.CreateClient();
+ client.BaseAddress=new Uri((configuration["Services:LoggingBaseUrl"]??"https://localhost:7265").TrimEnd('/')+"/");
+ client.Timeout=TimeSpan.FromSeconds(3);
  try {
  await foreach(var item in queue.ReadAsync(stoppingToken)){
  var sent=false;

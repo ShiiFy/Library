@@ -29,6 +29,8 @@ public sealed class ServiceClient(
         using var response = await Send(service, path, method, body, context.HttpContext?.TraceIdentifier, ct);
         if (response.StatusCode == HttpStatusCode.NotFound)
             return null;
+        if (response.StatusCode == HttpStatusCode.Conflict)
+            throw ApiError.Conflict($"{service} rejected the operation because the resource state changed.");
         if (!response.IsSuccessStatusCode)
             throw ApiError.Unavailable($"{service} returned HTTP {(int)response.StatusCode}.");
         try
@@ -97,9 +99,12 @@ public sealed class InventoryClient(ServiceClient client, IConfiguration config,
             throw ApiError.Conflict("This copy is outside circulation.");
     }
 
-    public async Task Change(Guid copyId, string action, CancellationToken ct)
+    public async Task Change(Guid copyId, Guid operationId, string action, CancellationToken ct, Guid? reservationId = null)
     {
-        await client.Post<object, object>("Inventory", $"/api/copies/{copyId}/state", new { operationId = copyId, action }, ct);
+        var copy = await client.Post<object, InventoryCopy>("Inventory", $"/api/copies/{copyId}/state",
+            new { operationId, action, reservationId }, ct);
+        if (copy is null)
+            throw ApiError.Missing("Book copy");
     }
     private bool UseDemo => environment.IsDevelopment() && config.GetValue("Demo:Inventory", false);
 }

@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Проверка микросервисов локального стенда Library">
+    <meta name="theme-color" content="#f8f7f4">
+    <title>Библиотека · Панель проверки</title>
+    <link rel="icon" href="/mark.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/style.css">
+    <script type="module" src="/app.js"></script>
+</head>
+<body>
+    <a class="skip-link" href="#main">Перейти к содержимому</a>
+    <div class="layout">
+        <aside class="sidebar">
+            <a class="brand" href="#overview" aria-label="Библиотека, обзор">
+                <img src="/mark.svg" alt="" width="39" height="39">
+                <span><strong>Библиотека</strong><small>Лаборатория № 2</small></span>
+            </a>
+            <nav aria-label="Разделы">
+                <div class="nav-label">РАБОЧАЯ ОБЛАСТЬ</div>
+                <a href="#overview" data-nav="overview"><span data-icon="grid"></span> Обзор</a>
+                <a href="#scenario" data-nav="scenario"><span data-icon="workflow"></span> Сквозной сценарий</a>
+                <a href="#journal" data-nav="journal"><span data-icon="list"></span> Журнал запросов</a>
+            </nav>
+            <div class="sidebar-footer"><span class="live-dot"></span><div><strong>Локальный стенд</strong><small>Library · Docker Compose</small></div></div>
+        </aside>
+
+        <main id="main" tabindex="-1">
+            <header class="topbar">
+                <div class="breadcrumb"><span>Library</span><span class="crumb-slash">/</span><strong id="breadcrumb">Обзор</strong></div>
+                <button type="button" class="button button-quiet account" id="account"><span data-icon="user"></span><span id="account-label">Войти</span></button>
+            </header>
+
+            <div class="content">
+                <section id="overview-view" aria-labelledby="overview-title">
+                    <header class="hero">
+                        <img class="hero-art" src="/topology.svg" alt="" width="400" height="208">
+                        <div class="hero-copy">
+                            <div class="eyebrow"><span class="signal-dot"></span> ДИАГНОСТИКА БЭКЕНДА</div>
+                            <h1 id="overview-title">Панель проверки</h1>
+                            <p>Узнайте, какие сервисы готовы, и проверьте, как они работают вместе.</p>
+                        </div>
+                    </header>
+
+                    <div class="metrics" aria-label="Сводка готовности">
+                        <div class="metric"><span class="metric-icon success" data-icon="check"></span><div><strong id="ready-count">—</strong><span>Сервисов готовы</span></div><small>из 13</small></div>
+                        <div class="metric"><span class="metric-icon warning" data-icon="alert"></span><div><strong id="issue-count">—</strong><span>Требуют внимания</span></div></div>
+                        <div class="metric"><span class="metric-icon accent" data-icon="clock"></span><div><strong class="metric-time" id="checked-time">—</strong><span>Последняя проверка</span></div></div>
+                    </div>
+
+                    <div class="overview-grid">
+                        <section aria-labelledby="services-title">
+                            <div class="section-head">
+                                <div><h2 id="services-title">Микросервисы <span class="count-pill">13</span></h2><p>Откройте сервис, чтобы выполнить запрос к его API.</p></div>
+                                <button type="button" class="button button-outline" id="check-all"><span data-icon="refresh"></span> Проверить все</button>
+                            </div>
+                            <div class="service-card">
+                                <div class="table-toolbar">
+                                    <label class="search"><span data-icon="search"></span><input id="service-search" type="search" placeholder="Найти сервис…" aria-label="Найти сервис" autocomplete="off"></label>
+                                    <label class="filter-label"><span class="sr-only">Фильтр по готовности</span><select id="service-filter"><option value="all">Все статусы</option><option value="ready">Готовы</option><option value="error">С ошибкой</option></select></label>
+                                </div>
+                                <div class="table-heading" aria-hidden="true"><span>СЕРВИС</span><span>ПОРТ</span><span>ГОТОВНОСТЬ</span><span></span></div>
+                                <div id="service-list" class="service-list"></div>
+                            </div>
+                            <p class="helper-note" id="check-message" role="status">Готовность проверяется через GET /ready.</p>
+                        </section>
+
+                        <aside class="scenario-summary" aria-labelledby="summary-title">
+                            <div class="scenario-card">
+                                <div class="scenario-badge"><span data-icon="workflow"></span> ИНТЕГРАЦИЯ</div>
+                                <h2 id="summary-title">Сквозной сценарий</h2>
+                                <p>Один прогон проверяет обмен данными между всеми 13 сервисами.</p>
+                                <ol class="preview-steps">
+                                    <li><span>01</span> Вход и профиль</li>
+                                    <li><span>02</span> Книга, экземпляр и отзыв</li>
+                                    <li><span>03</span> Бронь, выдача и возврат</li>
+                                    <li><span>04</span> Штраф, оплата и уведомления</li>
+                                    <li><span>05</span> Дарение, рекомендации и логи</li>
+                                </ol>
+                                <a class="button button-primary" href="#scenario">Открыть сценарий <span data-icon="arrow"></span></a>
+                            </div>
+                            <div class="aside-note"><span data-icon="info"></span><p>Для полного прогона потребуется учётная запись сотрудника. Готовность доступна сразу.</p></div>
+                        </aside>
+                    </div>
+                </section>
+
+                <section id="scenario-view" hidden aria-labelledby="scenario-title">
+                    <div class="page-heading">
+                        <div class="eyebrow"><span class="signal-dot"></span> СВЯЗИ МЕЖДУ СЕРВИСАМИ</div>
+                        <h1 id="scenario-title">Сквозной сценарий</h1>
+                        <p>Проверьте путь от регистрации читателя до оплаты штрафа. Сценарий создаёт тестовые записи с пометкой QA в текущих базах.</p>
+                    </div>
+                    <div class="scenario-layout">
+                        <div class="panel scenario-panel">
+                            <div class="section-head"><div><h2>Этапы прогона</h2><p id="scenario-status" role="status">Ожидает запуска</p></div><span class="status-pill pending" id="scenario-count">0 / 5</span></div>
+                            <ol class="run-steps" id="run-steps"></ol>
+                            <div class="run-actions">
+                                <button type="button" class="button button-primary" id="run-scenario"><span data-icon="play"></span> Запустить сценарий</button>
+                                <button type="button" class="button button-outline" id="stop-scenario" hidden>Остановить</button>
+                                <a href="#journal" id="scenario-journal">Смотреть журнал <span data-icon="arrow"></span></a>
+                            </div>
+                        </div>
+                        <aside class="panel guidance" aria-labelledby="run-help">
+                            <span class="metric-icon accent" data-icon="shield"></span>
+                            <h2 id="run-help">Доступ сотрудника</h2>
+                            <p id="scenario-access">Войдите как администратор или библиотекарь, чтобы запустить полный прогон.</p>
+                            <button type="button" class="button button-outline" id="scenario-account">Открыть учётную запись</button>
+                            <details>
+                                <summary>Как назначить роль в Docker</summary>
+                                <p>Зарегистрируйтесь, выполните команду в папке проекта со своим адресом и войдите заново.</p>
+                                <code class="command">docker compose exec -T auth dotnet Library.Auth.Api.dll --promote-user "you@example.test"</code>
+                            </details>
+                        </aside>
+                    </div>
+                </section>
+
+                <section id="journal-view" hidden aria-labelledby="journal-title">
+                    <div class="page-heading">
+                        <div class="eyebrow"><span class="signal-dot"></span> ДИАГНОСТИКА ЗАПРОСОВ</div>
+                        <h1 id="journal-title">Журнал запросов</h1>
+                        <p>Статусы HTTP, время ответа и результаты запросов за текущую сессию панели.</p>
+                    </div>
+                    <div class="panel journal-panel">
+                        <div class="section-head">
+                            <div><h2>История <span class="count-pill" id="journal-count">0</span></h2><p>Выберите строку для просмотра ответа.</p></div>
+                            <button type="button" class="button button-outline" id="clear-journal">Очистить</button>
+                        </div>
+                        <div id="journal-list"></div>
+                    </div>
+                </section>
+            </div>
+            <footer class="main-footer"><span>Library · Лаборатория № 2</span><span>13 API · ASP.NET Core</span></footer>
+        </main>
+    </div>
+
+    <dialog id="service-dialog" aria-labelledby="service-title">
+        <div class="dialog-frame">
+            <header class="dialog-head">
+                <div class="dialog-title"><span id="service-icon" class="service-icon"></span><div><div class="eyebrow" id="service-port"></div><h2 id="service-title"></h2></div></div>
+                <form method="dialog"><button class="icon-button" aria-label="Закрыть"><span data-icon="close"></span></button></form>
+            </header>
+            <p id="service-description"></p>
+            <div class="dialog-links"><span id="service-state"></span><a id="service-openapi" target="_blank" rel="noopener">OpenAPI <span data-icon="external"></span></a></div>
+            <form id="operation-form">
+                <label class="field">Операция<select id="operation-select"></select></label>
+                <div class="endpoint" id="operation-endpoint"></div>
+                <div class="fields" id="operation-fields"></div>
+                <div class="form-actions"><button type="submit" class="button button-primary" id="operation-run"><span data-icon="play"></span> Выполнить</button><span id="operation-access" class="helper-note"></span></div>
+            </form>
+            <div id="operation-result" class="result" aria-live="polite"></div>
+        </div>
+    </dialog>
+
+    <dialog id="auth-dialog" aria-labelledby="auth-title">
+        <div class="dialog-frame">
+            <header class="dialog-head">
+                <div class="dialog-title"><span class="service-icon identity" data-icon="user"></span><div><div class="eyebrow">LIBRARY AUTH</div><h2 id="auth-title">Учётная запись</h2></div></div>
+                <form method="dialog"><button class="icon-button" aria-label="Закрыть"><span data-icon="close"></span></button></form>
+            </header>
+            <div id="auth-guest">
+                <div class="segmented" aria-label="Действие"><button type="button" data-auth-mode="login" aria-pressed="true">Вход</button><button type="button" data-auth-mode="register" aria-pressed="false">Регистрация</button></div>
+                <form id="auth-form" class="auth-form">
+                    <label class="field" id="name-field" hidden>Имя и фамилия<input name="fullName" autocomplete="name" maxlength="200" minlength="2"></label>
+                    <label class="field">Электронная почта<input name="email" type="email" autocomplete="username" required maxlength="254" placeholder="you@example.test"></label>
+                    <label class="field">Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+                    <button class="button button-primary" type="submit" id="auth-submit">Войти</button>
+                </form>
+            </div>
+            <div id="auth-session" hidden>
+                <div class="session-summary" id="session-summary"></div>
+                <button type="button" class="button button-outline" id="logout">Выйти</button>
+            </div>
+            <p id="auth-message" class="helper-note" role="status"></p>
+        </div>
+    </dialog>
+
+    <dialog id="response-dialog" aria-labelledby="response-title">
+        <div class="dialog-frame">
+            <header class="dialog-head"><h2 id="response-title">Ответ API</h2><form method="dialog"><button class="icon-button" aria-label="Закрыть"><span data-icon="close"></span></button></form></header>
+            <div id="response-detail" class="result"></div>
+        </div>
+    </dialog>
+</body>
+</html>

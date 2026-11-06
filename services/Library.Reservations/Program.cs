@@ -68,7 +68,8 @@ reservations.MapPost("/{id:guid}/cancel", async (Guid id, ClaimsPrincipal user, 
     if (item.Status is ReservationStatus.Collected or ReservationStatus.Expired)
         throw ApiError.Conflict("This reservation is already closed.");
 
-    if (item.CopyId is Guid heldCopy) await inventory.Change(heldCopy, "release", ct);
+    if (item.CopyId is Guid heldCopy)
+        await inventory.Change(heldCopy, item.Id, "release", ct);
     item.Status = ReservationStatus.Cancelled;
     await db.SaveChangesAsync(ct);
     if (item.CopyId is Guid copyId)

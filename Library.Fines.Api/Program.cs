@@ -61,6 +61,7 @@ builder.Services.AddCentralRequestLogging();
 builder.Services.AddScoped<LoanChargeService>();
 builder.Services.AddHostedService<NotificationRelay>(sp=>new NotificationRelay(sp.GetRequiredService<IServiceScopeFactory>(),sp.GetRequiredService<IHttpClientFactory>(),sp.GetRequiredService<IConfiguration>(),sp.GetRequiredService<ILogger<NotificationRelay>>()){Read=async(sp,ct)=>{var db=sp.GetRequiredService<Library.Fines.Api.Data.FinesDbContext>();var rows=await db.Fines.AsNoTracking().Where(x=>x.Status!=Library.Fines.Api.Models.Enums.FineStatus.Cancelled).ToListAsync(ct);return rows.Select(x=>new NotificationEvent(NotificationRelay.EventId(x.Id,"fineCharged"),x.ReaderId,"fineCharged",$"Начислен штраф {x.Id}: {x.Amount:F2}.")).ToList();}});
 var app = builder.Build();
+await app.MigrateLibraryDatabaseAsync<FinesDbContext>();
 app.UseLibraryAccess("Fines");
 app.UseCentralRequestLogging("Library.Fines.Api");
 
@@ -81,7 +82,7 @@ app.Use(async (context, next) =>
 
 app.UseExceptionHandler();
 
-if (app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("OpenApi:Enabled"))
 {
     app.MapOpenApi();
 }

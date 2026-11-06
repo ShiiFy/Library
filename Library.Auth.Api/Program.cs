@@ -51,6 +51,7 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: new[] { "ready" });
 builder.Logging.AddJsonConsole();
 var app = builder.Build();
+await app.MigrateLibraryDatabaseAsync<AuthDbContext>();
 var promoteIndex = Array.IndexOf(args, "--promote-user");
 if (promoteIndex >= 0)
 {
@@ -70,7 +71,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 app.Use(async (c, next) => { c.Response.Headers.CacheControl = "no-store"; await next(c); });
-if (app.Environment.IsDevelopment()) app.MapOpenApi();
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("OpenApi:Enabled")) app.MapOpenApi();
 app.MapControllers();
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });

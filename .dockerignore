@@ -5,3 +5,11 @@
 **/obj/
 **/data/
 integration.settings.json
+*.md
+docs/
+scripts/
+tests/
+*.ps1
+*.http
+docker-compose.yml
+frontend/

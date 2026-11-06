@@ -52,6 +52,7 @@ builder.Logging.AddJsonConsole(options =>
 builder.Services.AddCentralRequestLogging();
 builder.Services.AddScoped<ReaderProvisioningService>();
 var app = builder.Build();
+await app.MigrateLibraryDatabaseAsync<ReadersDbContext>();
 app.UseLibraryAccess("Readers");
 app.UseCentralRequestLogging("Library.Readers.Api");
 
@@ -72,7 +73,7 @@ app.Use(async (context, next) =>
 
 app.UseExceptionHandler();
 
-if (app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("OpenApi:Enabled"))
 {
     app.MapOpenApi();
 }

@@ -48,7 +48,7 @@ loans.MapPost("/", async (IssueForm form, LoansDb db, ServiceClient client, Inve
         Id = form.Id, ReaderId = form.ReaderId, BookId = form.BookId, CopyId = form.CopyId,
         IssuedAt = now, DueAt = now + LoanTiming.Duration(config), ReservationId = checkout.ReservationId
     };
-    await inventory.Change(form.CopyId, "checkout", ct);
+    await inventory.Change(form.CopyId, loan.Id, "checkout", ct, loan.ReservationId);
     db.Loans.Add(loan);
     if (checkout.ReservationId is Guid collected)
     {
@@ -151,7 +151,8 @@ static async Task<Loan> Close(LoansDb db, Guid id, LoanStatus status, TimeProvid
         db.Send("Fines", "/internal/fines/loan-charges",
             new LoanCharge(Guid.NewGuid(), id, loan.ReaderId, lateDays, status == LoanStatus.Lost), now);
     }
-    var inventoryMessage = db.Send("Inventory", $"/api/copies/{loan.CopyId}/state", new { operationId = loan.CopyId, action = status == LoanStatus.Returned ? "return" : "lost" }, now);
+    var inventoryMessage = db.Send("Inventory", $"/api/copies/{loan.CopyId}/state",
+        new { operationId = loan.Id, action = status == LoanStatus.Returned ? "return" : "lost" }, now);
     if (status == LoanStatus.Returned)
     {
         loan.ReleaseMessageId = db.Send("Reservations", "/internal/reservations/copies/released",

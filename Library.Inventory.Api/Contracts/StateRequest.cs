@@ -8,6 +8,7 @@ namespace Library.Inventory.Api.Contracts
             get; set;
         }
         public string Action { get; set; } = "";
+        public Guid? ReservationId { get; set; }
     }
 }
 

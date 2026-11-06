@@ -43,6 +43,7 @@ public sealed class ReservationQueue(ReservationsDb db, IConfiguration config, T
         {
             if (current.PickupBy > now)
                 return current.Id;
+            await inventory.Change(copyId, current.Id, "release", ct);
             current.Status = ReservationStatus.Expired;
         }
 
@@ -52,7 +53,7 @@ public sealed class ReservationQueue(ReservationsDb db, IConfiguration config, T
             return null;
 
         var seconds = Math.Clamp(config.GetValue("Reservations:PickupSeconds", 2 * 86400), 1, 30 * 86400);
-        await inventory.Change(copyId, "reserve", ct);
+        await inventory.Change(copyId, head.Id, "reserve", ct);
         head.Status = ReservationStatus.Ready;
         head.CopyId = copyId;
         head.PickupBy = now.AddSeconds(seconds);
@@ -69,7 +70,7 @@ public sealed class ReservationQueue(ReservationsDb db, IConfiguration config, T
             .OrderBy(item => item.PickupBy).Take(100).ToListAsync(ct);
         foreach (var item in expired)
         {
-            await inventory.Change(item.CopyId!.Value, "release", ct);
+            await inventory.Change(item.CopyId!.Value, item.Id, "release", ct);
             item.Status = ReservationStatus.Expired;
             await db.SaveChangesAsync(ct);
             await Assign(item.BookId, item.CopyId!.Value, now, ct);

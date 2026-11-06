@@ -1,50 +1,75 @@
-# Library · Читатели и обслуживание выдачи
+# Library
 
-Лабораторная работа №2. В этой ветке шесть независимых ASP.NET Core API на C# и .NET 10. Каждый сервис запускается отдельным процессом или контейнером и владеет своей SQLite-базой.
+Лабораторная №2 с панелью проверки и 13 ASP.NET Core API на .NET 9. Readers, Fines и Payments используют проекты `Library.*.Api`. Loans, Reservations и Notifications находятся в `services/`.
 
-| Сервис | Порт | База | Ответственность |
-| --- | ---: | --- | --- |
-| Readers | 5101 | `readers_db.sqlite` | Профиль, читательский билет, блокировка и лимит выдачи |
-| Loans | 5102 | `loans_db.sqlite` | Выдача экземпляра, возврат, продление, потеря и история займов |
-| Reservations | 5103 | `reservations_db.sqlite` | Очередь на книгу, отмена и срок получения экземпляра |
-| Fines | 5104 | `fines_db.sqlite` | Начисления за просрочку и потерю, ставки, отмена и погашение |
-| Payments | 5105 | `payments_db.sqlite` | Попытки оплаты штрафов и обработка результатов |
-| Notifications | 5106 | `notifications_db.sqlite` | Входящие уведомления, предпочтения и журнал доставки |
+## Запуск
 
-## REST API
+Нужны запущенный Docker Desktop с Linux-контейнерами и PowerShell 7. В корне проекта выполните:
 
-На каждом порту доступны `GET /health`, `GET /ready` и документ `GET /openapi/v1.json`, например [OpenAPI Readers](http://localhost:5101/openapi/v1.json). Бизнес-эндпоинты требуют `Authorization: Bearer <JWT>`. Пометка «сотрудник» означает роль `librarian` или `admin`.
-
-| Сервис | Основные эндпоинты |
-| --- | --- |
-| Readers | `PUT /api/readers/me` создаёт или меняет профиль, `GET /api/readers/me` читает профиль, `GET /api/readers/{id}` читает профиль по ID, `PUT /api/readers/{id}/restrictions` меняет ограничения (сотрудник) |
-| Loans | `POST /api/loans` выдаёт книгу (сотрудник), `GET /api/loans` читает историю, `GET /api/loans/{id}` читает заём, `POST /api/loans/{id}/renew` продлевает, `POST /api/loans/{id}/return` и `POST /api/loans/{id}/lost` закрывают заём (сотрудник) |
-| Reservations | `POST /api/reservations` создаёт бронь, `GET /api/reservations` читает историю, `POST /api/reservations/{id}/cancel` отменяет, `GET /api/reservations/books/{bookId}/queue` показывает очередь (сотрудник), `POST /api/reservations/books/{bookId}/offer` назначает свободный экземпляр (сотрудник) |
-| Fines | `GET /api/fines` и `GET /api/fines/{id}` читают начисления, `POST /api/fines/{id}/cancel` отменяет долг (сотрудник), `GET /api/fines/rules` и `PUT /api/fines/rules` читают и меняют ставки (сотрудник) |
-| Payments | `POST /api/payments` создаёт попытку, `GET /api/payments` и `GET /api/payments/{id}` читают историю, `PUT /api/payments/{id}/result` принимает тестовый результат (сотрудник) |
-| Notifications | `GET /api/notifications` показывает inbox, `PUT /api/notifications/{id}/read` отмечает прочтение, `GET` и `PUT /api/notifications/preferences` управляют настройками, `GET /api/notifications/attempts?readerId=…` показывает журнал доставки (сотрудник) |
-
-Клиент создаёт UUID `id` для новой выдачи, брони или платежа и передаёт тот же UUID при повторе. При продлении используется поле `requestId`. Остальные JSON-поля и типы описаны в OpenAPI. Даты API передаются в UTC, суммы — целыми в банах (1 MDL = 100 банов). Любой запрос получает `X-Request-Id`; ошибки возвращаются как Problem Details.
-
-## Архитектура
-
-```mermaid
-flowchart LR
-    Loans -->|доступ к выдаче| Readers
-    Loans -->|проверка очереди| Reservations
-    Reservations -->|профиль и лимит| Readers
-    Reservations -->|состояние экземпляра| Loans
-    Payments -->|сумма и состояние штрафа| Fines
-    Loans -.->|возврат экземпляра| Reservations
-    Loans -.->|просрочка или потеря| Fines
-    Payments -.->|запрос погашения| Fines
-    Fines -.->|подтверждение погашения| Payments
-    Loans -.->|напоминание| Notifications
-    Reservations -.->|готовая бронь| Notifications
-    Fines -.->|начисление| Notifications
-    Payments -.->|результат оплаты| Notifications
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./Start-Library.ps1
+docker compose ps
 ```
 
-ASP.NET Core даёт REST, JWT-проверку, OpenAPI и обработку ошибок. EF Core и SQLite позволяют поднять шесть отдельных баз без установки СУБД. Синхронные проверки используют HTTP с таймаутом 3 секунды. Для асинхронных операций сервис сохраняет исходящее сообщение в собственной БД в той же транзакции, что и бизнес-изменение. Фоновый обработчик отправляет его по HTTP и повторяет доставку после сбоя. Получатели проверяют идентификаторы сообщений или текущее состояние операции, поэтому повтор не создаёт второй штраф, оплату или уведомление.
+При первом запуске скрипт генерирует локальный `.env` с ключами и паролем. Compose запускает PostgreSQL и 13 сервисов. Миграции создают отдельную базу для каждого из десяти сервисов PostgreSQL. Loans, Reservations и Notifications хранят данные в отдельных томах SQLite. PostgreSQL доступен внутри сети Compose.
 
-Бизнес-записи и outbox обновляются локальными транзакциями. Межсервисное состояние сходится после доставки событий. Например, одобренный платёж получает статус `processing` и становится `succeeded`, когда Fines подтвердит погашение. Возвращённый экземпляр доступен для новой выдачи после подтверждения обработки возврата сервисом Reservations. Логи JSON содержат время, уровень, сервис, идентификатор запроса и сообщение.
+Чтобы повторить сквозную проверку в отдельных базах, сначала остановите обычный стек, если он использует порты 7257–7269:
+
+```powershell
+docker compose stop
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./Start-Library.ps1 -ProjectName library-integration
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./Test-Integration.ps1 -ProjectName library-integration
+docker compose -p library-integration stop
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./Start-Library.ps1
+```
+
+Тест создаёт отдельные учётные записи и записи в базах тестового проекта. Команда `docker compose down` останавливает стек с сохранением именованных томов.
+
+## Панель проверки
+
+После запуска Compose откройте [панель Library](http://127.0.0.1:5173/). Если API уже запущены, поднимите панель командой `docker compose up -d frontend`.
+
+- **Обзор** показывает готовность всех 13 API. В карточке сервиса можно выполнить запрос и посмотреть ответ.
+- **Сквозной сценарий** выполняет пять этапов с реальными запросами. Для запуска войдите как администратор или библиотекарь. Сценарий создаёт записи с пометкой QA в базах запущенного стенда.
+- **Журнал запросов** показывает HTTP-статусы, время ответа и данные. Токены и пароли скрываются.
+
+[Адреса и контракты API](docs/integration.md) содержат карту портов, шаги входа и основные операции. Каждый сервис публикует `GET /ready` для проверки базы и `GET /openapi/v1.json` со своей схемой.
+
+Чтобы дать своему локальному аккаунту права администратора, сначала зарегистрируйтесь через Auth и выполните команду с адресом, указанным при регистрации:
+
+```powershell
+docker compose exec -T auth dotnet Library.Auth.Api.dll --promote-user "you@example.test"
+```
+
+После назначения роли войдите снова. Подтверждение платежа выполняет сотрудник через API в рамках учебного сценария.
+
+## Просмотр данных PostgreSQL
+
+При запущенном Docker Compose откройте `psql` из корня проекта.
+
+```powershell
+docker compose exec postgres psql -U library -d auth_db
+```
+
+В `psql` команда `\l` показывает базы, `\dt` показывает таблицы текущей базы, а `\d users` показывает столбцы таблицы `users`.
+
+```sql
+-- Учётные записи и роли
+SELECT "Id", "Email", "FullName", "Role" FROM users LIMIT 20;
+
+-- Профили читателей
+\c readers_db
+SELECT "Id", "FullName", "LibraryCardNumber", "IsBlocked"
+FROM readers LIMIT 20;
+
+-- Последние записи серверного журнала
+\c logging_db
+SELECT "Service", "Message", "CreatedAtUtc"
+FROM logs ORDER BY "CreatedAtUtc" DESC LIMIT 20;
+```
+
+Нажмите `q`, если результат открылся в режиме просмотра с пометкой `(END)`. Команда `\q` возвращает в PowerShell. Сессии входа хранятся в `auth_db.sessions`, а история запросов в боковом меню панели хранится в браузере до перезагрузки страницы.
+
+## Сборка без Docker
+
+При установленном .NET SDK 9 или новее решение можно собрать командой `dotnet build Library.sln`. Для запуска отдельных проектов из IDE задайте общие ключи, адреса зависимостей и строки подключения в локальном `integration.settings.json` или в переменных окружения. Переменная `Database__MigrateOnStartup=true` включает применение миграций, если у пользователя PostgreSQL есть нужные права.
