@@ -1,0 +1,37 @@
+﻿@baseUrl = https://localhost:7259
+@fineId = a80ca00d-a618-46f5-a02f-cb0cd570a8dd
+@paymentId = 39f74c69-6944-4d5c-a8c8-9e020b245ff1
+@key = 33333333-3333-4333-8333-333333333333
+
+### Liveness
+GET {{baseUrl}}/health
+
+### Database readiness
+GET {{baseUrl}}/ready
+
+### First call: 201. Same key and fine: 200 with the same ID.
+POST {{baseUrl}}/api/payments
+Content-Type: application/json
+
+{
+  "fineId": "{{fineId}}",
+  "idempotencyKey": "{{key}}"
+}
+
+### Payment details
+GET {{baseUrl}}/api/payments/{{paymentId}}
+
+### Payments for a fine
+GET {{baseUrl}}/api/payments?fineId={{fineId}}&page=1&pageSize=20
+
+### Invalid pagination: 400
+GET {{baseUrl}}/api/payments?page=0
+
+### Подтвердить оплату
+POST {{baseUrl}}/api/payments/{{paymentId}}/confirm
+
+### Проверить платёж
+GET {{baseUrl}}/api/payments/{{paymentId}}
+
+### Проверить штраф
+GET https://localhost:7258/api/fines/{{fineId}}

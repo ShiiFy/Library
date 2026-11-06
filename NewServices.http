@@ -1,0 +1,99 @@
+@catalog = https://localhost:7260
+@reviews = https://localhost:7261
+@inventory = https://localhost:7262
+@bookId = REPLACE_WITH_BOOK_ID
+@readerId = REPLACE_WITH_EXISTING_READER_ID
+@copyId = REPLACE_WITH_COPY_ID
+@reviewId = REPLACE_WITH_REVIEW_ID
+@operationId = 11111111-1111-4111-8111-111111111111
+
+### 1. Catalog ready
+GET {{catalog}}/ready
+
+### 2. Reviews ready
+GET {{reviews}}/ready
+
+### 3. Inventory ready
+GET {{inventory}}/ready
+
+### 4. Create book: 201. Copy id to bookId. Repetition: 409.
+POST {{catalog}}/api/books
+Content-Type: application/json
+
+{"title":"Мастер и Маргарита","author":"Михаил Булгаков","isbn":"9785170906307"}
+
+### 5. Get book
+GET {{catalog}}/api/books/{{bookId}}
+
+### 6. Search catalog
+GET {{catalog}}/api/books?search=Мастер&page=1&pageSize=20
+
+### 7. Edit book
+PUT {{catalog}}/api/books/{{bookId}}
+Content-Type: application/json
+
+{"title":"Мастер и Маргарита","author":"М. А. Булгаков","isbn":"9785170906307"}
+
+### 8. Create copy: 201. Copy id to copyId.
+POST {{inventory}}/api/copies
+Content-Type: application/json
+
+{"bookId":"{{bookId}}","inventoryNumber":"LIB-0001"}
+
+### 9. List copies of the book
+GET {{inventory}}/api/copies?bookId={{bookId}}
+
+### 10. Reserve: 200 Reserved. Repeat: 200.
+POST {{inventory}}/api/copies/{{copyId}}/state
+Content-Type: application/json
+
+{"operationId":"{{operationId}}","action":"reserve"}
+
+### 11. Other operation: 409 while reserved
+POST {{inventory}}/api/copies/{{copyId}}/state
+Content-Type: application/json
+
+{"operationId":"22222222-2222-4222-8222-222222222222","action":"reserve"}
+
+### 12. Checkout: 200 OnLoan
+POST {{inventory}}/api/copies/{{copyId}}/state
+Content-Type: application/json
+
+{"operationId":"{{operationId}}","action":"checkout"}
+
+### 13. Return: 200 Available. Repeat: 200.
+POST {{inventory}}/api/copies/{{copyId}}/state
+Content-Type: application/json
+
+{"operationId":"{{operationId}}","action":"return"}
+
+### 14. Create review: 201. Copy id to reviewId. Repeat: 409.
+POST {{reviews}}/api/reviews
+Content-Type: application/json
+
+{"bookId":"{{bookId}}","readerId":"{{readerId}}","rating":5,"text":"Очень понравилась книга."}
+
+### 15. Rating: count=1 and averageRating=5 if only this review exists
+GET {{reviews}}/api/reviews/books/{{bookId}}/rating
+
+### 16. List reviews
+GET {{reviews}}/api/reviews?bookId={{bookId}}
+
+### 17. Edit review
+PUT {{reviews}}/api/reviews/{{reviewId}}
+Content-Type: application/json
+
+{"rating":4,"text":"Обновлённый отзыв."}
+
+### 18. Invalid rating: 400
+PUT {{reviews}}/api/reviews/{{reviewId}}
+Content-Type: application/json
+
+{"rating":6,"text":"Некорректная оценка."}
+
+### 19. Delete review: 204
+DELETE {{reviews}}/api/reviews/{{reviewId}}
+
+### 20. Deleted review: 404
+GET {{reviews}}/api/reviews/{{reviewId}}
+
