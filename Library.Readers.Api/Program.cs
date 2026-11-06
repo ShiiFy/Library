@@ -47,6 +47,7 @@ builder.Logging.AddJsonConsole(options =>
 });
 
 builder.Services.AddCentralRequestLogging();
+builder.Services.AddScoped<ReaderProvisioningService>();
 var app = builder.Build();
 app.UseCentralRequestLogging("Library.Readers.Api");
 
@@ -90,3 +91,4 @@ app.MapHealthChecks("/ready", new HealthCheckOptions
 });
 
 app.Run();
+

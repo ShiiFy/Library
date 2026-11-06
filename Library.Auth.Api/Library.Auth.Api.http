@@ -1,0 +1,49 @@
+@baseUrl = https://localhost:7266
+@accessToken = REPLACE_AFTER_LOGIN
+@refreshToken = REPLACE_AFTER_LOGIN
+@email = auth-test@example.com
+
+### Ready
+GET {{baseUrl}}/ready
+
+### Register. Change sample password for actual use.
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{"email":"{{email}}","fullName":"Тестовый читатель","password":"Test-Password-12345!"}
+
+### Login: save accessToken and refreshToken above
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{"email":"{{email}}","password":"Test-Password-12345!","device":"Visual Studio HTTP"}
+
+### Me
+GET {{baseUrl}}/api/auth/me
+Authorization: Bearer {{accessToken}}
+
+### Sessions
+GET {{baseUrl}}/api/auth/sessions
+Authorization: Bearer {{accessToken}}
+
+### Refresh: replace BOTH token variables with new values
+POST {{baseUrl}}/api/auth/refresh
+Content-Type: application/json
+
+{"refreshToken":"{{refreshToken}}"}
+
+### Logout: me and refresh must then return 401
+POST {{baseUrl}}/api/auth/logout
+Authorization: Bearer {{accessToken}}
+
+### Logout all (requires a new active login after logout)
+POST {{baseUrl}}/api/auth/logout-all
+Authorization: Bearer {{accessToken}}
+
+### Change password: revokes all sessions
+POST {{baseUrl}}/api/auth/change-password
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{"currentPassword":"Test-Password-12345!","newPassword":"Other-Password-67890!"}
+

@@ -21,6 +21,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Library.Recommendations.Api
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Library.Logging.Api", "Library.Logging.Api\Library.Logging.Api.csproj", "{D2A67B32-67CF-76C3-A98B-A2646F4BC09C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Library.Auth.Api", "Library.Auth.Api\Library.Auth.Api.csproj", "{B5AE7C5E-8C0F-1BF0-7D08-ACB47FA7E2D9}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -63,6 +65,10 @@ Global
 		{D2A67B32-67CF-76C3-A98B-A2646F4BC09C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{D2A67B32-67CF-76C3-A98B-A2646F4BC09C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{D2A67B32-67CF-76C3-A98B-A2646F4BC09C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B5AE7C5E-8C0F-1BF0-7D08-ACB47FA7E2D9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B5AE7C5E-8C0F-1BF0-7D08-ACB47FA7E2D9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B5AE7C5E-8C0F-1BF0-7D08-ACB47FA7E2D9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B5AE7C5E-8C0F-1BF0-7D08-ACB47FA7E2D9}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
