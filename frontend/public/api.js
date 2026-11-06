@@ -28,12 +28,13 @@ export function errorMessage(record) {
 }
 
 export function createApi(onRecord) {
-    return async (service, path, { method = "GET", body, token, signal, quiet = false, expectedStatus } = {}) => {
+    return async (service, path, { method = "GET", body, token, signal, quiet = false, expectedStatus, requestHeaders } = {}) => {
         const url = endpoint(service, path);
         const start = performance.now();
         const timeout = AbortSignal.timeout(15_000);
         const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-        const headers = new Headers({ Accept: "application/json, text/plain" });
+        const headers = new Headers(requestHeaders);
+        headers.set("Accept", "application/json, text/plain");
         if (token) headers.set("Authorization", `Bearer ${token}`);
         if (body !== undefined) headers.set("Content-Type", "application/json");
 

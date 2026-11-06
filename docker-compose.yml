@@ -47,6 +47,7 @@ services:
     volumes:
       - ./frontend/public:/usr/share/nginx/html:ro
       - ./frontend/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./.run/demo/${COMPOSE_PROJECT_NAME:-library}:/etc/nginx/library-demo:ro
   postgres:
     image: postgres:17-alpine
     environment:

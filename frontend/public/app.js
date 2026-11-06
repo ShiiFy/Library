@@ -1,6 +1,8 @@
 import { createApi, endpoint, errorMessage, printable } from "./api.js";
+import { createChoiceLoader, emptyChoices, withStatus } from "./choices.js";
+import { bookRoute, createLibraryPages, pageNames } from "./pages.js";
 import { runIntegration, stages } from "./scenario.js";
-import { readiness, serviceByKey, services } from "./services.js";
+import { actionById, readiness, serviceByKey, services } from "./services.js";
 
 const paths = {
     grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -11,9 +13,7 @@ const paths = {
     alert: '<path d="M10.3 4.7a2 2 0 0 1 3.4 0l7.1 12a2 2 0 0 1-1.7 3H4.9a2 2 0 0 1-1.7-3zM12 9v4m0 3h.01"/>',
     clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
     refresh: '<path d="M20 7v5h-5M4 17v-5h5m-5 0a8 8 0 0 1 13.7-5.7L20 9m0 3a8 8 0 0 1-13.7 5.7L4 15"/>',
-    search: '<circle cx="10.5" cy="10.5" r="5.7"/><path d="m15 15 4.5 4.5"/>',
     arrow: '<path d="M4.5 12h14m-5-5 5 5-5 5"/>',
-    info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5m0-8h.01"/>',
     play: '<path d="M8 5.5v13l10-6.5z"/>',
     shield: '<path d="M12 3 4.5 6v5c0 4.7 3.1 7.9 7.5 10 4.4-2.1 7.5-5.3 7.5-10V6zM9 12l2 2 4-4"/>',
     close: '<path d="m6 6 12 12M18 6 6 18"/>',
@@ -36,27 +36,35 @@ const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="
 const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const statusLabels = { pending: "Не проверен", running: "Проверяется", ready: "Готов", error: "Ошибка", stopped: "Остановлен" };
 const roleNames = { admin: "Администратор", librarian: "Библиотекарь", reader: "Читатель" };
-const viewNames = { overview: "Обзор", scenario: "Сквозной сценарий", journal: "Журнал запросов" };
-const uuid = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-
+const diagnostics = new Map([
+    ["/staff/diagnostics", "overview"],
+    ["/staff/diagnostics/scenario", "scenario"],
+    ["/staff/diagnostics/journal", "journal"],
+]);
+const sessionKey = "library-session-token";
 let user = null;
-let authMode = "login";
+let demoProfiles = [];
+let loadingProfiles = false;
 let selected = null;
+let pageAction = null;
+let pendingAction = null;
 let checking = false;
 let operationBusy = false;
+let operationForm = null;
 let authBusy = false;
-let view = "overview";
+let view = null;
+let route = "/";
 let runController = null;
 let lastCheck = null;
 let runState = stages.map(() => ({ state: "pending" }));
 const health = new Map();
 const journal = [];
-const recentIds = new Map();
 const api = createApi(record => {
     journal.unshift(record);
     if (journal.length > 150) journal.pop();
     if (view === "journal") renderJournal();
 });
+const renderLibraryPage = createLibraryPages({ container: $("library-page"), api, el, iconElement, openAccount, openAction });
 
 function el(tag, className, content) {
     const item = document.createElement(tag);
@@ -85,10 +93,10 @@ function healthState(key) {
 
 function renderServices() {
     const filter = $("service-filter").value;
-    const term = $("service-search").value.trim().toLowerCase();
+    const serviceKey = $("service-filter-name").value;
     const matches = services.filter(service => (
         (filter === "all" || healthState(service.key) === filter) &&
-        `${service.name} ${service.description} ${service.port}`.toLowerCase().includes(term)
+        (serviceKey === "all" || service.key === serviceKey)
     ));
     const rows = matches.map(service => {
         const button = el("button", "service-row");
@@ -129,17 +137,35 @@ async function checkAll() {
     renderServices();
 }
 
-function setView() {
-    const target = location.hash.slice(1);
-    view = Object.hasOwn(viewNames, target) ? target : "overview";
-    for (const name of Object.keys(viewNames)) $(`${name}-view`).hidden = name !== view;
+function setView({ scroll = true } = {}) {
+    route = location.pathname.replace(/\/$/, "") || "/";
+    if ((route === "/staff" || route.startsWith("/staff/")) && !isStaff()) {
+        route = "/";
+        history.replaceState(null, "", route);
+    }
+    view = diagnostics.get(route);
+    $("page-message").textContent = "";
+    $("diagnostic-nav").hidden = !view;
+    for (const name of diagnostics.values()) $(`${name}-view`).hidden = name !== view;
     for (const link of document.querySelectorAll("[data-nav]")) {
-        if (link.dataset.nav === view) link.setAttribute("aria-current", "page");
+        const root = link.dataset.nav;
+        if (root === route || route.startsWith(`${root}/`)) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
     }
-    $("breadcrumb").textContent = viewNames[view];
+    for (const link of $("diagnostic-nav").querySelectorAll("a")) {
+        if (link.pathname === route) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+    }
+    const name = pageNames.get(route) ?? (bookRoute.test(route) ? "Карточка издания" : "Страница не найдена");
+    $("breadcrumb").textContent = name;
+    document.title = route === "/" ? "Библиотека «Лист»" : `${name} · Библиотека «Лист»`;
+    renderLibraryPage(view ? null : route, user);
+    if (view === "overview") {
+        renderServices();
+        if (!lastCheck) checkAll();
+    }
     if (view === "journal") renderJournal();
-    window.scrollTo(0, 0);
+    if (scroll) window.scrollTo(0, 0);
 }
 
 function resultState(record) {
@@ -207,14 +233,40 @@ function isStaff() {
 }
 
 function openService(service) {
+    pageAction = null;
     selected = service;
     $("service-title").textContent = service.name;
     $("service-port").textContent = `ПОРТ ${service.port}`;
     $("service-description").textContent = service.description;
+    for (const id of ["service-description", "service-links", "operation-menu", "operation-endpoint"]) $(id).hidden = false;
     $("service-icon").className = `service-icon ${service.group}`;
     $("service-icon").innerHTML = icon(service.icon);
     $("service-state").replaceChildren(pill(healthState(service.key)));
     $("service-openapi").href = endpoint(service.key, "/openapi/v1.json");
+    renderOperationMenu();
+    $("service-dialog").showModal();
+}
+
+function openAction(id, fixed = {}) {
+    const { service, operation } = actionById.get(id);
+    if (!canRun(operation)) {
+        if (operation.access === "staff") return;
+        pendingAction = { id, fixed, route };
+        openAccount();
+        return;
+    }
+    selected = service;
+    pageAction = { operation, fixed, route };
+    $("service-title").textContent = operation.label;
+    $("service-port").textContent = "БИБЛИОТЕКА «ЛИСТ»";
+    $("service-icon").className = `service-icon ${service.group}`;
+    $("service-icon").innerHTML = icon(service.icon);
+    for (const id of ["service-description", "service-links", "operation-menu", "operation-endpoint"]) $(id).hidden = true;
+    renderOperation();
+    if (!$("service-dialog").open) $("service-dialog").showModal();
+}
+
+function renderOperationMenu() {
     $("operation-select").replaceChildren(...operations().map((operation, index) => {
         const option = el("option", "", operation.label);
         option.value = index;
@@ -222,63 +274,164 @@ function openService(service) {
     }));
     $("operation-select").value = "0";
     renderOperation();
-    $("service-dialog").showModal();
 }
 
 function operations() {
-    return [...selected.operations, readiness];
+    return [...selected.operations.filter(canRun), readiness];
 }
 
 function currentOperation() {
-    return operations()[Number($("operation-select").value)];
+    return pageAction?.operation ?? operations()[Number($("operation-select").value)];
+}
+
+function canRun(operation) {
+    return operation.access === "public" || (operation.access === "staff" ? isStaff() : Boolean(user));
+}
+
+function setOptions(input, options, placeholder, value) {
+    const prompt = el("option", "", placeholder);
+    prompt.value = "";
+    prompt.disabled = true;
+    input.replaceChildren(prompt, ...options.map(item => {
+        const option = el("option", "", item.label);
+        option.value = item.value;
+        return option;
+    }));
+    input.value = options.some(item => String(item.value) === String(value)) ? String(value) : "";
 }
 
 function renderOperation() {
     const operation = currentOperation();
+    operationForm?.controller?.abort();
+    const context = { operation, account: user, pageAction, fields: new Map() };
+    operationForm = context;
     $("operation-result").replaceChildren();
     $("operation-endpoint").replaceChildren(el("span", "verb", operation.method), el("code", "", operation.path));
+    $("operation-run-label").textContent = operation.submitLabel ?? (pageAction ? operation.label : "Выполнить");
+    $("refresh-choices").hidden = !operation.fields.some(field => field.source);
     const fields = operation.fields.map(field => {
-        const label = el("label", `field${field.type === "textarea" ? " wide" : ""}`, field.label);
-        const input = el(field.type === "textarea" ? "textarea" : "input");
+        const label = el("label", "field", field.label);
+        const input = el("select");
+        const fixed = pageAction?.fixed[field.name] ?? (pageAction && field.name === "readerId" && operation.access === "session" ? user?.profile.id : undefined);
+        const state = { field, input, label, fixed, items: new Map(), version: 0 };
+        context.fields.set(field.name, state);
         input.name = field.name;
         input.required = true;
-        if (field.type !== "textarea") input.type = field.type === "number" ? "number" : "text";
-        if (field.type === "uuid") {
-            input.pattern = uuid;
-            input.placeholder = "UUID";
-            input.title = "UUID в формате 00000000-0000-0000-0000-000000000000";
-            input.spellcheck = false;
-        }
-        if (field.pattern) input.pattern = field.pattern;
-        if (field.maxLength) input.maxLength = field.maxLength;
-        if (field.min !== undefined) input.min = field.min;
-        if (field.max !== undefined) input.max = field.max;
-        input.value = field.name === "readerId" ? user?.profile.id ?? "" : recentIds.get(field.name) ?? field.defaultValue ?? "";
         label.append(input);
+        if (field.source) {
+            input.setAttribute("aria-label", field.label);
+            state.note = el("span", "choice-note");
+            state.note.id = `choice-note-${field.name}`;
+            state.note.setAttribute("aria-live", "polite");
+            input.setAttribute("aria-describedby", state.note.id);
+            label.append(state.note);
+        } else {
+            setOptions(input, field.options, "Выберите вариант", field.defaultValue);
+        }
         return label;
     });
     $("operation-fields").replaceChildren(...fields);
+    refreshChoices(context);
+}
+
+function refreshChoices(context) {
+    context.controller?.abort();
+    const controller = new AbortController();
+    context.controller = controller;
+    context.load = createChoiceLoader(api, user, isStaff(), controller.signal);
+    const sources = [...context.fields.values()].filter(state => state.field.source);
+    const previous = Object.fromEntries(sources.map(state => [state.field.name, state.input.value]));
+    for (const state of sources) {
+        state.label.hidden = false;
+        state.input.hidden = false;
+        state.input.disabled = true;
+        state.note.textContent = "";
+        state.note.classList.remove("error", "fixed-value");
+        state.items.clear();
+        setOptions(state.input, [], "Загрузка…");
+    }
+    if (canRun(context.operation)) {
+        for (const state of sources.filter(item => !item.field.dependsOn)) loadChoices(context, state, previous);
+    }
+    updateOperationAccess();
+}
+
+async function loadChoices(context, state, previous = {}) {
+    const { field, input, note, label, fixed } = state;
+    const controller = context.controller;
+    const version = ++state.version;
+    const parent = field.dependsOn ? context.fields.get(field.dependsOn) : null;
+    input.hidden = false;
+    label.hidden = false;
+    input.disabled = true;
+    state.items.clear();
+    note.classList.remove("error", "fixed-value");
+    note.textContent = "";
+    if (parent && !parent.input.value) {
+        setOptions(input, [], `Сначала выберите поле «${parent.field.label}»`);
+        updateOperationAccess();
+        return;
+    }
+    setOptions(input, [], "Загрузка…");
+    updateOperationAccess();
+
+    try {
+        const options = await context.load(field.source, parent?.input.value, parent?.items.get(parent.input.value));
+        if (controller.signal.aborted || state.version !== version) return;
+        state.items = new Map(options.map(option => [String(option.value), option.item]));
+        const ownReader = field.name === "readerId" && !isStaff() ? user?.profile.id : "";
+        const available = fixed === undefined ? options : options.filter(item => String(item.value) === String(fixed));
+        const defaultValue = fixed ?? (ownReader || previous[field.name] || (pageAction && available.length === 1 ? available[0].value : ""));
+        setOptions(input, available, available.length ? "Выберите из списка" : "Нет вариантов", defaultValue);
+        input.disabled = !available.length;
+        if (fixed !== undefined && available.length) {
+            input.hidden = true;
+            label.hidden = field.name === "readerId" && context.account?.profile.id === fixed;
+            note.classList.add("fixed-value");
+            note.textContent = available[0].label;
+        } else if (!available.length) {
+            note.textContent = fixed !== undefined && options.length
+                ? "Выбранная запись больше недоступна. Обновите страницу и проверьте её состояние."
+                : emptyChoices[field.source];
+        }
+    } catch (error) {
+        if (controller.signal.aborted || state.version !== version) return;
+        setOptions(input, [], "Список недоступен");
+        label.hidden = false;
+        note.textContent = error.message;
+        note.classList.add("error");
+    }
+    loadDependents(context, field.name, previous);
+}
+
+function loadDependents(context, name, previous) {
+    for (const state of context.fields.values()) {
+        if (state.field.dependsOn === name) loadChoices(context, state, previous);
+    }
     updateOperationAccess();
 }
 
 function updateOperationAccess() {
-    if (!selected) return;
-    const operation = currentOperation();
-    const allowed = operation.access === "public" || (operation.access === "staff" ? isStaff() : Boolean(user));
-    $("operation-run").disabled = operationBusy || !allowed;
+    if (!operationForm) return;
+    const { operation, fields } = operationForm;
+    const allowed = canRun(operation);
+    const missingChoice = [...fields.values()].some(state => state.input.disabled || !state.input.value);
+    $("operation-run").disabled = operationBusy || !allowed || missingChoice;
+    $("refresh-choices").disabled = operationBusy || !allowed;
     $("operation-select").disabled = operationBusy;
-    $("operation-access").textContent = allowed ? "" : operation.access === "staff" ? "Требуется роль сотрудника." : "Сначала войдите в учётную запись.";
 }
 
 async function runOperation(event) {
     event.preventDefault();
     if (operationBusy || $("operation-run").disabled) return;
     const service = selected;
-    const operation = currentOperation();
+    const context = operationForm;
+    const { operation } = context;
     const form = new FormData(event.currentTarget);
-    const values = Object.fromEntries(operation.fields.map(field => [
-        field.name, field.type === "number" ? Number(form.get(field.name)) : form.get(field.name).trim(),
-    ]));
+    const values = Object.fromEntries(operation.fields.map(field => {
+        const value = String(form.get(field.name) ?? "").trim();
+        return [field.name, field.numeric && value !== "" ? Number(value) : value];
+    }));
     if (Object.values(values).some(value => value === "")) {
         $("operation-result").replaceChildren(el("p", "result-error", "Заполните поля операции."));
         return;
@@ -288,45 +441,96 @@ async function runOperation(event) {
     updateOperationAccess();
     $("operation-result").replaceChildren(el("p", "", "Ожидаем ответ сервиса…"));
     try {
-        const record = await api(service.key, path, { method: operation.method, body: operation.body?.(values), token: operation.access === "public" ? undefined : user?.token });
-        if (record.ok && service.resultKey && record.data?.id) recentIds.set(service.resultKey, record.data.id);
+        const chosen = Object.fromEntries([...context.fields].map(([name, state]) => [name, state.items.get(String(values[name]))]));
+        const record = await api(service.key, path, { method: operation.method, body: operation.body?.(values, chosen), token: operation.access === "public" ? undefined : context.account?.token });
         if (path === "/ready") {
             health.set(service.key, record);
             lastCheck = new Date();
             renderServices();
         }
-        if (selected === service && $("service-dialog").open) renderResult($("operation-result"), record);
+        if (context.pageAction) {
+            if (operationForm === context && $("service-dialog").open && (!record.ok || operation.method === "GET")) {
+                renderActionResult(record);
+            } else if (record.ok && context.account === user && context.pageAction.route === route) {
+                if (operationForm === context) $("service-dialog").close();
+                renderLibraryPage(route, user);
+                const message = operation.id === "offer" && !record.data?.reservationId ? "В очереди нет активных броней."
+                    : operation.id === "pay" ? "Платёж создан. Библиотекарь может подтвердить его в рабочем разделе."
+                        : "Готово. Данные на странице обновлены.";
+                $("page-message").textContent = message;
+            }
+        } else if (operationForm === context && $("service-dialog").open) {
+            renderResult($("operation-result"), record);
+            if (record.ok && operation.method !== "GET") refreshChoices(context);
+        }
     } finally {
         operationBusy = false;
         updateOperationAccess();
     }
 }
 
-function setAuthMode(mode) {
-    authMode = mode;
-    const registering = mode === "register";
-    const { fullName, password } = $("auth-form").elements;
-    $("name-field").hidden = !registering;
-    fullName.required = registering;
-    password.minLength = registering ? 12 : 0;
-    password.autocomplete = registering ? "new-password" : "current-password";
-    $("auth-submit").textContent = registering ? "Зарегистрироваться" : "Войти";
-    for (const button of document.querySelectorAll("[data-auth-mode]")) button.setAttribute("aria-pressed", String(button.dataset.authMode === mode));
-    $("auth-message").textContent = registering ? "Пароль должен содержать минимум 12 символов." : "";
+function renderActionResult(record) {
+    const container = $("operation-result");
+    if (!record.ok) {
+        container.replaceChildren(el("p", "result-error", errorMessage(record)));
+        return;
+    }
+    const queue = record.data;
+    container.replaceChildren(el("p", "", queue.length ? `Броней в очереди · ${queue.length}` : "На эту книгу пока нет броней."));
+    if (queue.length) {
+        const rows = el("ul", "result-list");
+        rows.append(...queue.map(item => el("li", "", `№ ${item.queueNumber} · ${withStatus(item)}`)));
+        container.append(rows);
+    }
+}
+
+function renderDemoProfiles() {
+    $("demo-profiles").replaceChildren(...demoProfiles.map(profile => {
+        const button = el("button", "button button-outline demo-profile");
+        const name = el("span");
+        name.append(el("strong", "", profile.name), el("small", "", roleNames[profile.role]));
+        button.type = "button";
+        button.disabled = authBusy;
+        button.append(iconElement(profile.role === "admin" ? "shield" : "user"), name, iconElement("arrow"));
+        button.addEventListener("click", () => loginDemo(profile));
+        return button;
+    }));
+}
+
+async function loadDemoProfiles() {
+    if (demoProfiles.length || loadingProfiles) return;
+    loadingProfiles = true;
+    $("auth-message").textContent = "Загружаем профили…";
+    try {
+        const response = await fetch("/demo/profiles.json", { cache: "no-store" });
+        if (!response.ok) throw new Error("Демонстрационные профили ещё не подготовлены.");
+        const profiles = await response.json();
+        demoProfiles = profiles.filter(profile => /^[a-z]+$/.test(profile.key) &&
+            typeof profile.name === "string" && ["reader", "admin"].includes(profile.role));
+        if (!demoProfiles.length) throw new Error("Список демонстрационных профилей пуст.");
+        $("auth-message").textContent = "";
+        renderDemoProfiles();
+    } catch (error) {
+        $("auth-message").textContent = error.message;
+    } finally {
+        loadingProfiles = false;
+    }
 }
 
 function renderAuth() {
+    const staff = isStaff();
     $("account-label").textContent = user?.profile.fullName ?? "Войти";
     $("auth-guest").hidden = Boolean(user);
     $("auth-session").hidden = !user;
     $("logout").disabled = authBusy || Boolean(runController);
-    $("scenario-access").textContent = isStaff()
-        ? `Вы вошли с ролью «${roleNames[user.profile.role]}». Можно запускать проверку.`
-        : "Войдите как администратор или библиотекарь, чтобы запустить полный прогон.";
+    for (const node of document.querySelectorAll("[data-staff]")) node.hidden = !staff;
+    $("scenario-summary").hidden = !staff;
+    $("overview-grid").classList.toggle("with-scenario", staff);
+    $("scenario-access").textContent = staff ? `Вы вошли с ролью «${roleNames[user.profile.role]}».` : "";
     if (user) {
         const { profile } = user;
         $("session-summary").replaceChildren(el("strong", "", profile.fullName),
-            el("p", "", `${profile.email} · ${roleNames[profile.role] ?? profile.role}`), el("p", "helper-note", `ID читателя: ${profile.id}`));
+            el("p", "", roleNames[profile.role] ?? profile.role));
     }
     updateOperationAccess();
 }
@@ -334,35 +538,35 @@ function renderAuth() {
 function openAccount() {
     renderAuth();
     if (!$("auth-dialog").open) $("auth-dialog").showModal();
+    if (!user) loadDemoProfiles();
 }
 
-async function submitAuth(event) {
-    event.preventDefault();
-    if (authBusy) return;
-    const form = event.currentTarget;
-    const { email, password, fullName } = Object.fromEntries(new FormData(form));
+async function loginDemo(profile) {
+    if (authBusy || user) return;
     authBusy = true;
-    $("auth-submit").disabled = true;
+    renderDemoProfiles();
     $("auth-message").textContent = "Ожидаем ответ Auth…";
     try {
-        if (authMode === "register") {
-            const registration = await api("auth", "/api/auth/register", { method: "POST", body: { email, password, fullName } });
-            if (!registration.ok) throw new Error(errorMessage(registration));
-            setAuthMode("login");
-        }
-        const login = await api("auth", "/api/auth/login", { method: "POST", body: { email, password, device: "Library UI" } });
+        const login = await api("auth", `/api/auth/demo/${profile.key}`, {
+            method: "POST", requestHeaders: { "X-Library-Demo": "local" },
+        });
         if (!login.ok) throw new Error(errorMessage(login));
-        const profile = await api("auth", "/api/auth/me", { token: login.data.accessToken });
-        if (!profile.ok) throw new Error(errorMessage(profile));
-        user = { token: login.data.accessToken, profile: profile.data };
+        const identity = await api("auth", "/api/auth/me", { token: login.data.accessToken });
+        if (!identity.ok) throw new Error(errorMessage(identity));
+        setUser(login.data.accessToken, identity.data);
         $("auth-message").textContent = "Вход выполнен.";
         renderAuth();
+        const next = pendingAction;
+        pendingAction = null;
+        $("auth-dialog").close();
+        setView({ scroll: false });
+        if (next?.route === route) openAction(next.id, next.fixed);
     } catch (error) {
         $("auth-message").textContent = error.message;
     } finally {
-        form.elements.password.value = "";
         authBusy = false;
-        $("auth-submit").disabled = false;
+        renderDemoProfiles();
+        renderAuth();
     }
 }
 
@@ -373,13 +577,24 @@ async function logout() {
     const result = await api("auth", "/api/auth/logout", { method: "POST", token: user.token });
     if (result.ok || result.status === 401) {
         user = null;
-        recentIds.clear();
+        sessionStorage.removeItem(sessionKey);
+        journal.length = 0;
+        runState = stages.map(() => ({ state: "pending" }));
+        $("scenario-status").textContent = "Ожидает запуска";
+        renderScenario();
         $("auth-message").textContent = "Вы вышли из учётной записи.";
+        $("auth-dialog").close();
+        setView({ scroll: false });
     } else {
         $("auth-message").textContent = errorMessage(result);
     }
     authBusy = false;
     renderAuth();
+}
+
+function setUser(token, identity) {
+    user = { token, profile: { ...identity, role: identity.role.toLowerCase() } };
+    sessionStorage.setItem(sessionKey, token);
 }
 
 function renderScenario() {
@@ -402,12 +617,7 @@ function renderScenario() {
 }
 
 async function startScenario() {
-    if (runController || authBusy) return;
-    if (!isStaff()) {
-        $("scenario-status").textContent = "Для запуска нужна учётная запись сотрудника.";
-        if (!user) openAccount();
-        return;
-    }
+    if (runController || authBusy || !isStaff()) return;
     runState = stages.map(() => ({ state: "pending" }));
     const controller = new AbortController();
     runController = controller;
@@ -435,24 +645,51 @@ async function startScenario() {
 }
 
 for (const item of document.querySelectorAll("[data-icon]")) item.innerHTML = icon(item.dataset.icon);
-window.addEventListener("hashchange", setView);
+window.addEventListener("popstate", () => setView());
+document.addEventListener("click", event => {
+    const link = event.target.closest("a[data-route]");
+    if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (location.pathname !== link.pathname) history.pushState(null, "", link.pathname);
+    setView();
+    $("main").focus({ preventScroll: true });
+});
 $("check-all").addEventListener("click", checkAll);
-$("service-search").addEventListener("input", renderServices);
+$("service-filter-name").append(...services.map(service => {
+    const option = el("option", "", service.name);
+    option.value = service.key;
+    return option;
+}));
+$("service-filter-name").addEventListener("change", renderServices);
 $("service-filter").addEventListener("change", renderServices);
 $("operation-select").addEventListener("change", renderOperation);
 $("operation-form").addEventListener("submit", runOperation);
+$("operation-fields").addEventListener("change", event => loadDependents(operationForm, event.target.name));
+$("refresh-choices").addEventListener("click", () => refreshChoices(operationForm));
+$("service-dialog").addEventListener("close", () => {
+    if ($("service-dialog").open) return;
+    operationForm?.controller?.abort();
+    operationForm = null;
+    pageAction = null;
+});
+$("auth-dialog").addEventListener("close", () => {
+    if (!$("auth-dialog").open) pendingAction = null;
+});
 $("account").addEventListener("click", openAccount);
 $("scenario-account").addEventListener("click", openAccount);
-for (const button of document.querySelectorAll("[data-auth-mode]")) {
-    button.addEventListener("click", () => { if (!authBusy) setAuthMode(button.dataset.authMode); });
-}
-$("auth-form").addEventListener("submit", submitAuth);
 $("logout").addEventListener("click", logout);
 $("run-scenario").addEventListener("click", startScenario);
 $("stop-scenario").addEventListener("click", () => { runController?.abort(); renderScenario(); });
 $("clear-journal").addEventListener("click", () => { journal.length = 0; renderJournal(); });
 
-setView();
+const legacyRoutes = { "#overview": "/", "#scenario": "/staff/diagnostics/scenario", "#journal": "/staff/diagnostics/journal" };
+if (location.pathname === "/" && Object.hasOwn(legacyRoutes, location.hash)) history.replaceState(null, "", legacyRoutes[location.hash]);
+const savedToken = sessionStorage.getItem(sessionKey);
+if (savedToken) {
+    const identity = await api("auth", "/api/auth/me", { token: savedToken, quiet: true });
+    if (identity.ok) setUser(savedToken, identity.data);
+    else sessionStorage.removeItem(sessionKey);
+}
 renderAuth();
 renderScenario();
-checkAll();
+setView();

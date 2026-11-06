@@ -35,7 +35,7 @@ async function createReader(call, tag, suffix) {
     const email = `qa-${tag}-${suffix}@example.test`;
     const password = crypto.randomUUID();
     const reader = await call("auth", "/api/auth/register", {
-        body: { email, password, fullName: `QA ${tag} · Читатель ${suffix}` }, expected: 201,
+        body: { email, password, fullName: suffix === 1 ? "Денис Котов" : "Наталья Белова" }, expected: 201,
     });
     const login = await call("auth", "/api/auth/login", { body: { email, password, device: "Library QA" } });
     const profile = await call("readers", `/api/readers/${reader.id}`, { token: login.accessToken });
@@ -61,13 +61,13 @@ export const stages = [
             const { call, tag, staff, reader } = context;
             const isbn = `9${Array.from(crypto.getRandomValues(new Uint8Array(12)), value => value % 10).join("")}`;
             const book = await call("catalog", "/api/books", {
-                token: staff, expected: 201, body: { title: `QA · ${tag}`, author: "Library QA", isbn },
+                token: staff, expected: 201, body: { title: "Письма из старого сада", author: "Вера Ланская", isbn },
             });
             const copy = await call("inventory", "/api/copies", {
                 token: staff, expected: 201, body: { bookId: book.id, inventoryNumber: `QA-${tag}-A` },
             });
             const review = await call("reviews", "/api/reviews", {
-                token: reader.token, expected: 201, body: { bookId: book.id, readerId: reader.id, rating: 5, text: "QA · Сквозная проверка" },
+                token: reader.token, expected: 201, body: { bookId: book.id, readerId: reader.id, rating: 5, text: "Тёплая история с неожиданным финалом." },
             });
             check(copy.bookId === book.id && review.bookId === book.id && review.rating === 5,
                 "Экземпляр или отзыв не связался с созданной книгой.");
