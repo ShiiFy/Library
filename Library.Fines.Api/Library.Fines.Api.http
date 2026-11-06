@@ -1,6 +1,6 @@
 ﻿@baseUrl = https://localhost:7258
 @readerId = b49bab50-f560-4d97-8618-3ee9dbcac7c9
-@fineId = be8171b0-7808-4ba4-a014-9e6949b8cb6b
+@fineId = a80ca00d-a618-46f5-a02f-cb0cd570a8dd
 
 ### Проверка приложения
 GET {{baseUrl}}/health
@@ -14,7 +14,7 @@ Content-Type: application/json
 
 {
   "readerId": "{{readerId}}",
-  "loanId": "22222222-2222-4222-8222-222222222222",
+  "loanId": "44444444-4444-4444-8444-444444444444",
   "amount": 50.00,
   "reason": "Просрочка возврата книги"
 }

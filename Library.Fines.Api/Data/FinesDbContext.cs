@@ -34,6 +34,8 @@ namespace Library.Fines.Api.Data
 
             fine.HasIndex(x => x.ReaderId);
 
+            fine.HasIndex(x => x.SettlementPaymentId).IsUnique();
+
             fine.HasIndex(x => x.LoanId)
                 .IsUnique();
         }

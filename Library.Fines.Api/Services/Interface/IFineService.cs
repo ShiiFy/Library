@@ -24,5 +24,9 @@ namespace Library.Fines.Api.Services.Interface
         Task<ReaderDebtResponse> GetReaderDebtAsync(
             Guid readerId,
             CancellationToken cancellationToken);
+        Task<bool> SettleAsync(
+            Guid id,
+            SettleFineRequest request,
+            CancellationToken cancellationToken);
     }
 }

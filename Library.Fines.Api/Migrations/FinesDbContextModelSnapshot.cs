@@ -38,6 +38,9 @@ namespace Library.Fines.Api.Migrations
                     b.Property<Guid>("LoanId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("PaidAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("ReaderId")
                         .HasColumnType("uuid");
 
@@ -45,6 +48,9 @@ namespace Library.Fines.Api.Migrations
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("SettlementPaymentId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -57,6 +63,9 @@ namespace Library.Fines.Api.Migrations
                         .IsUnique();
 
                     b.HasIndex("ReaderId");
+
+                    b.HasIndex("SettlementPaymentId")
+                        .IsUnique();
 
                     b.ToTable("fines", (string)null);
                 });

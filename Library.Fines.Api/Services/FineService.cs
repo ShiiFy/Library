@@ -1,5 +1,6 @@
 ﻿using Library.Fines.Api.Contracts;
 using Library.Fines.Api.Data;
+using Library.Fines.Api.Infrastructure;
 using Library.Fines.Api.Models.DbModels;
 using Library.Fines.Api.Models.Enums;
 using Library.Fines.Api.Models.Responses;
@@ -111,12 +112,22 @@ namespace Library.Fines.Api.Services
             return fine is null ? null : ToResponse(fine);
         }
 
-        public async Task<FineResponse?> CancelAsync(
-            Guid id,
-            CancellationToken cancellationToken)
+        public async Task<FineResponse?> CancelAsync(Guid id,
+                                        CancellationToken cancellationToken)
         {
+            var changed = await _dbContext.Fines
+                .Where(x =>
+                    x.Id == id &&
+                    x.Status == FineStatus.Unpaid)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.Status, FineStatus.Cancelled),
+                    cancellationToken);
+
             var fine = await _dbContext.Fines
-                .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x => x.Id == id,
+                    cancellationToken);
 
             if (fine is null)
             {
@@ -125,15 +136,14 @@ namespace Library.Fines.Api.Services
 
             if (fine.Status == FineStatus.Paid)
             {
-                throw new ValidationException(
-                    "Оплаченный штраф нельзя отменить этой операцией.");
+                throw new ConflictException(
+                    "Оплаченный штраф нельзя отменить.");
             }
 
-            fine.Status = FineStatus.Cancelled;
-
-            await _dbContext.SaveChangesAsync(cancellationToken);
-
-            _logger.LogInformation("Отменён штраф {FineId}", fine.Id);
+            if (changed == 1)
+            {
+                _logger.LogInformation("Отменён штраф {FineId}", id);
+            }
 
             return ToResponse(fine);
         }
@@ -145,10 +155,12 @@ namespace Library.Fines.Api.Services
                 Id = fine.Id,
                 ReaderId = fine.ReaderId,
                 LoanId = fine.LoanId,
+                SettlementPaymentId = fine.SettlementPaymentId,
                 Amount = fine.Amount,
                 Reason = fine.Reason,
                 Status = fine.Status.ToString(),
-                CreatedAtUtc = fine.CreatedAtUtc
+                CreatedAtUtc = fine.CreatedAtUtc,
+                PaidAtUtc = fine.PaidAtUtc
             };
         }
 
@@ -222,6 +234,89 @@ namespace Library.Fines.Api.Services
                 UnpaidCount = summary?.Count ?? 0,
                 TotalAmount = summary?.Amount ?? 0m
             };
+        }
+
+        public async Task<bool> SettleAsync(
+    Guid id,
+    SettleFineRequest request,
+    CancellationToken cancellationToken)
+        {
+            Validator.ValidateObject(
+                request,
+                new ValidationContext(request),
+                validateAllProperties: true);
+
+            if (id == Guid.Empty || request.PaymentId == Guid.Empty)
+            {
+                throw new ValidationException(
+                    "Укажите идентификаторы штрафа и платежа.");
+            }
+
+            if (decimal.Round(request.Amount, 2) != request.Amount)
+            {
+                throw new ValidationException(
+                    "Сумма должна содержать не более двух знаков после запятой.");
+            }
+
+            var paidAtUtc = DateTime.UtcNow;
+            int changed;
+
+            try
+            {
+                changed = await _dbContext.Fines
+                    .Where(x =>
+                        x.Id == id &&
+                        x.Status == FineStatus.Unpaid &&
+                        x.Amount == request.Amount)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.Status, FineStatus.Paid)
+                        .SetProperty(
+                            x => x.SettlementPaymentId,
+                            (Guid?)request.PaymentId)
+                        .SetProperty(
+                            x => x.PaidAtUtc,
+                            (DateTime?)paidAtUtc),
+                        cancellationToken);
+            }
+            catch (PostgresException exception)
+                when (exception.SqlState == PostgresErrorCodes.UniqueViolation &&
+                      exception.ConstraintName == "IX_fines_SettlementPaymentId")
+            {
+                throw new ConflictException(
+                    "Этот платёж уже использован для другого штрафа.");
+            }
+
+            if (changed == 1)
+            {
+                _logger.LogInformation(
+                    "Штраф {FineId} погашен платежом {PaymentId}",
+                    id,
+                    request.PaymentId);
+
+                return true;
+            }
+
+            var fine = await _dbContext.Fines
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x => x.Id == id,
+                    cancellationToken);
+
+            if (fine is null)
+            {
+                return false;
+            }
+
+            // Повтор после потери ответа: операция уже выполнена.
+            if (fine.Status == FineStatus.Paid &&
+                fine.SettlementPaymentId == request.PaymentId &&
+                fine.Amount == request.Amount)
+            {
+                return true;
+            }
+
+            throw new ConflictException(
+                "Штраф отменён, погашен другим платежом или сумма не совпадает.");
         }
     }
 }

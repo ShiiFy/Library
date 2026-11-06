@@ -20,17 +20,19 @@ namespace Library.Fines.Api.Infrastructure
             CancellationToken cancellationToken)
         {
             var isValidationError = exception is ValidationException;
+            var isConflictError = exception is ConflictException;
 
             var isDependencyError = exception is HttpRequestException ||
                                     exception is TimeoutException ||
                                     (exception is OperationCanceledException &&
                                     !httpContext.RequestAborted.IsCancellationRequested);
 
-            var status = isValidationError ? StatusCodes.Status400BadRequest : isDependencyError
-                            ? StatusCodes.Status503ServiceUnavailable
-                            : StatusCodes.Status500InternalServerError;
+            var status = isValidationError ? StatusCodes.Status400BadRequest
+                                : isConflictError ? StatusCodes.Status409Conflict
+                                : isDependencyError ? StatusCodes.Status503ServiceUnavailable
+                                : StatusCodes.Status500InternalServerError;
 
-            if (isValidationError)
+            if (isValidationError || isConflictError)
             {
                 _logger.LogWarning(
                     "Ошибка проверки данных. RequestId: {RequestId}",
@@ -47,10 +49,12 @@ namespace Library.Fines.Api.Infrastructure
             var problem = new ProblemDetails
             {
                 Status = status,
-                Title = isValidationError ? "Некорректные данные." : isDependencyError
-                            ? "Зависимый сервис временно недоступен."
-                            : "Внутренняя ошибка сервиса.",
-                Detail = isValidationError ? exception.Message : null,
+                Title = isValidationError ? "Некорректные данные." : isConflictError
+                         ? "Конфликт состояния штрафа.": isDependencyError
+                         ? "Зависимый сервис временно недоступен."
+                         : "Внутренняя ошибка сервиса.",
+
+                Detail = isValidationError || isConflictError ? exception.Message : null,
                 Instance = httpContext.Request.Path.Value
             };
 

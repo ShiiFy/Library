@@ -9,6 +9,7 @@ namespace Library.Fines.Api.Models.DbModels
         public Guid ReaderId { get; set; }
 
         public Guid LoanId { get; set; }
+        public Guid? SettlementPaymentId { get; set; }
 
         public decimal Amount { get; set; }
 
@@ -17,5 +18,7 @@ namespace Library.Fines.Api.Models.DbModels
         public FineStatus Status { get; set; } = FineStatus.Unpaid;
 
         public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+        public DateTime? PaidAtUtc { get; set; }
     }
 }

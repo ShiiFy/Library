@@ -7,6 +7,7 @@
         public Guid ReaderId { get; set; }
 
         public Guid LoanId { get; set; }
+        public Guid? SettlementPaymentId { get; set; }
 
         public decimal Amount { get; set; }
 
@@ -15,5 +16,6 @@
         public string Status { get; set; } = string.Empty;
 
         public DateTime CreatedAtUtc { get; set; }
+        public DateTime? PaidAtUtc { get; set; }
     }
 }

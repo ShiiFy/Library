@@ -78,5 +78,24 @@ namespace Library.Fines.Api.Controllers
 
             return Ok(result);
         }
+
+        [HttpPut("{id:guid}/settlement")]
+        public async Task<IActionResult> Settle( Guid id,[FromBody] SettleFineRequest request,
+                    CancellationToken cancellationToken)
+        {
+            var found = await _fineService.SettleAsync(
+                id,
+                request,
+                cancellationToken);
+
+            if (!found)
+            {
+                return Problem(
+                    statusCode: 404,
+                    title: "Штраф не найден.");
+            }
+
+            return NoContent();
+        }
     }
 }
