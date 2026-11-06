@@ -1,3 +1,4 @@
+using Library.Observability;
 using Library.Payments.Api.Clients;
 using Library.Payments.Api.Data;
 using Library.Payments.Api.HealthChecks;
@@ -31,7 +32,9 @@ builder.Logging.AddJsonConsole(options =>
     options.UseUtcTimestamp = true;
     options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
 });
+builder.Services.AddCentralRequestLogging();
 var app = builder.Build();
+app.UseCentralRequestLogging("Library.Payments.Api");
 app.Use(async (context, next) =>
 {
     context.Response.Headers["X-Request-ID"] = context.TraceIdentifier;
@@ -48,3 +51,4 @@ app.MapControllers();
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready", new HealthCheckOptions { Predicate = x => x.Tags.Contains("ready") });
 app.Run();
+

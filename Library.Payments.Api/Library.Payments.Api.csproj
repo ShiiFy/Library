@@ -10,4 +10,5 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="9.0.22" PrivateAssets="all" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
   </ItemGroup>
-</Project>
+<ItemGroup><Compile Include="../Shared/RequestLogForwarding.cs" Link="Infrastructure/RequestLogForwarding.cs" /></ItemGroup></Project>
+

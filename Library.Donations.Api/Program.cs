@@ -1,3 +1,4 @@
+using Library.Observability;
 using Library.Donations.Api.Data;
 using Library.Donations.Api.Infrastructure;
 using Library.Donations.Api.HealthChecks;
@@ -21,7 +22,9 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: new[] { "ready" });
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(o => { o.IncludeScopes = true; o.UseUtcTimestamp = true; o.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ"; });
+builder.Services.AddCentralRequestLogging();
 var app = builder.Build();
+app.UseCentralRequestLogging("Library.Donations.Api");
 app.Use(async (context, next) => { context.Response.Headers["X-Request-ID"] = context.TraceIdentifier; using (app.Logger.BeginScope(new Dictionary<string, object> { { "service", "donations-service" }, { "requestId", context.TraceIdentifier } })) { await next(context); } });
 app.UseExceptionHandler();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
@@ -30,6 +33,7 @@ app.MapControllers();
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });
 app.Run();
+
 
 
 

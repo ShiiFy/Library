@@ -20,4 +20,5 @@
     <Folder Include="Models\dtoModels\" />
   </ItemGroup>
 
-</Project>
+<ItemGroup><Compile Include="../Shared/RequestLogForwarding.cs" Link="Infrastructure/RequestLogForwarding.cs" /></ItemGroup></Project>
+

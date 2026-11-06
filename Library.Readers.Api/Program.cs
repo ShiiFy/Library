@@ -1,4 +1,5 @@
-﻿using Library.Readers.Api.Data;
+using Library.Observability;
+using Library.Readers.Api.Data;
 using Library.Readers.Api.HealthChecks;
 using Library.Readers.Api.Infrastructure;
 using Library.Readers.Api.Services;
@@ -45,7 +46,9 @@ builder.Logging.AddJsonConsole(options =>
     options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
 });
 
+builder.Services.AddCentralRequestLogging();
 var app = builder.Build();
+app.UseCentralRequestLogging("Library.Readers.Api");
 
 // Добавляем имя сервиса и идентификатор запроса в логи.
 app.Use(async (context, next) =>

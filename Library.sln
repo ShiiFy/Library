@@ -17,6 +17,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Library.Reviews.Api", "Libr
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Library.Donations.Api", "Library.Donations.Api\Library.Donations.Api.csproj", "{0E3F43F2-9497-DD19-DE20-6743B69693E0}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Library.Recommendations.Api", "Library.Recommendations.Api\Library.Recommendations.Api.csproj", "{2685385F-E14C-B16A-C503-3BE8139DC188}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Library.Logging.Api", "Library.Logging.Api\Library.Logging.Api.csproj", "{D2A67B32-67CF-76C3-A98B-A2646F4BC09C}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -51,6 +55,14 @@ Global
 		{0E3F43F2-9497-DD19-DE20-6743B69693E0}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{0E3F43F2-9497-DD19-DE20-6743B69693E0}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{0E3F43F2-9497-DD19-DE20-6743B69693E0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2685385F-E14C-B16A-C503-3BE8139DC188}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2685385F-E14C-B16A-C503-3BE8139DC188}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2685385F-E14C-B16A-C503-3BE8139DC188}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2685385F-E14C-B16A-C503-3BE8139DC188}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D2A67B32-67CF-76C3-A98B-A2646F4BC09C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D2A67B32-67CF-76C3-A98B-A2646F4BC09C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D2A67B32-67CF-76C3-A98B-A2646F4BC09C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D2A67B32-67CF-76C3-A98B-A2646F4BC09C}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

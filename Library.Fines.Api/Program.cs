@@ -1,4 +1,5 @@
-﻿using Library.Fines.Api.Data;
+using Library.Observability;
+using Library.Fines.Api.Data;
 using Library.Fines.Api.HealthChecks;
 using Library.Fines.Api.Infrastructure;
 using Library.Fines.Api.Services;
@@ -53,7 +54,9 @@ builder.Logging.AddJsonConsole(options =>
     options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
 });
 
+builder.Services.AddCentralRequestLogging();
 var app = builder.Build();
+app.UseCentralRequestLogging("Library.Fines.Api");
 
 // Добавляем имя сервиса и идентификатор запроса в логи.
 app.Use(async (context, next) =>
