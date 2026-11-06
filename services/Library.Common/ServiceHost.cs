@@ -1,3 +1,5 @@
+using Library.Integration;
+using Library.Observability;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -11,7 +13,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi;
+
 
 namespace Library.Common;
 
@@ -26,6 +28,9 @@ public static class ServiceHost
         where TDb : ServiceDb
     {
         var builder = WebApplication.CreateBuilder(args);
+        builder.AddLibraryIntegration();
+        builder.Configuration.AddCommandLine(args);
+        builder.Services.AddCentralRequestLogging();
         var config = builder.Configuration;
         var dataPath = Path.GetFullPath(config["Data:Directory"] ?? "data", builder.Environment.ContentRootPath);
         Directory.CreateDirectory(dataPath);
@@ -42,33 +47,7 @@ public static class ServiceHost
             options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
         builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
             context.ProblemDetails.Extensions["requestId"] = context.HttpContext.TraceIdentifier);
-        builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, _, _) =>
-        {
-            document.Info.Title = $"Library · {service}";
-            document.Components ??= new OpenApiComponents();
-            document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
-            document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
-            {
-                Type = SecuritySchemeType.Http,
-                Scheme = "bearer",
-                BearerFormat = "JWT"
-            };
-            return Task.CompletedTask;
-        }).AddOperationTransformer((operation, context, _) =>
-        {
-            var metadata = context.Description.ActionDescriptor.EndpointMetadata;
-            if (metadata.OfType<IAuthorizeData>().Any() && !metadata.OfType<IAllowAnonymous>().Any())
-            {
-                operation.Security =
-                [
-                    new OpenApiSecurityRequirement
-                    {
-                        [new OpenApiSecuritySchemeReference("Bearer", context.Document)] = []
-                    }
-                ];
-            }
-            return Task.CompletedTask;
-        }));
+        builder.Services.AddOpenApi();
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddHttpClient("library", client => client.Timeout = TimeSpan.FromSeconds(3));
         builder.Services.AddSingleton<ServiceClient>();
@@ -89,7 +68,7 @@ public static class ServiceHost
             throw new InvalidOperationException("Set Auth__InternalKey to at least 32 bytes.");
 
         var authority = config["Auth:Authority"];
-        var audience = config["Auth:Audience"] ?? "library-api";
+        var audience = config["Auth:Audience"] ?? "Library.Api";
         var issuer = config["Auth:Issuer"];
         var signingKey = config["Auth:SigningKey"];
         if (string.IsNullOrWhiteSpace(authority))
@@ -120,7 +99,7 @@ public static class ServiceHost
                 {
                     options.TokenValidationParameters.ValidIssuer = issuer;
                     options.TokenValidationParameters.IssuerSigningKey =
-                        new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey!));
+                        new SymmetricSecurityKey(Convert.FromBase64String(signingKey!));
                     options.TokenValidationParameters.ValidAlgorithms = [SecurityAlgorithms.HmacSha256];
                 }
                 options.IncludeErrorDetails = false;
@@ -140,6 +119,8 @@ public static class ServiceHost
             .AddPolicy("Internal", policy => policy.AddAuthenticationSchemes("Internal").RequireAuthenticatedUser());
 
         var app = builder.Build();
+        app.UseCentralRequestLogging(service);
+        app.UseLibraryAccess(service, colleague: true);
         using (var scope = app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<TDb>();
@@ -257,3 +238,6 @@ public sealed class InternalAuthentication(
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name)));
     }
 }
+
+
+

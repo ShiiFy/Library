@@ -368,3 +368,7 @@ data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+integration.settings.json
+.run/
+

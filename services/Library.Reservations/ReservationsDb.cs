@@ -33,7 +33,7 @@ public record ReserveForm(Guid Id, Guid BookId);
 public record OfferForm(Guid CopyId);
 public record OfferResult(Guid? ReservationId);
 
-public sealed class ReservationQueue(ReservationsDb db, IConfiguration config, TimeProvider clock) : IRecurringJob
+public sealed class ReservationQueue(ReservationsDb db, IConfiguration config, TimeProvider clock, InventoryClient inventory) : IRecurringJob
 {
     public async Task<Guid?> Assign(Guid bookId, Guid copyId, DateTime now, CancellationToken ct)
     {
@@ -52,6 +52,7 @@ public sealed class ReservationQueue(ReservationsDb db, IConfiguration config, T
             return null;
 
         var seconds = Math.Clamp(config.GetValue("Reservations:PickupSeconds", 2 * 86400), 1, 30 * 86400);
+        await inventory.Change(copyId, "reserve", ct);
         head.Status = ReservationStatus.Ready;
         head.CopyId = copyId;
         head.PickupBy = now.AddSeconds(seconds);
@@ -68,10 +69,13 @@ public sealed class ReservationQueue(ReservationsDb db, IConfiguration config, T
             .OrderBy(item => item.PickupBy).Take(100).ToListAsync(ct);
         foreach (var item in expired)
         {
+            await inventory.Change(item.CopyId!.Value, "release", ct);
             item.Status = ReservationStatus.Expired;
+            await db.SaveChangesAsync(ct);
             await Assign(item.BookId, item.CopyId!.Value, now, ct);
             await db.SaveChangesAsync(ct);
         }
         await transaction.CommitAsync(ct);
     }
 }
+

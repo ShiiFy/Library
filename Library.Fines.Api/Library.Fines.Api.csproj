@@ -16,5 +16,7 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
   </ItemGroup>
 
-<ItemGroup><Compile Include="../Shared/RequestLogForwarding.cs" Link="Infrastructure/RequestLogForwarding.cs" /></ItemGroup></Project>
+<ItemGroup><Compile Include="../Shared/RequestLogForwarding.cs" Link="Infrastructure/RequestLogForwarding.cs" /></ItemGroup><ItemGroup><Compile Include="../Shared/Integration.cs" Link="Infrastructure/Integration.cs" /></ItemGroup><ItemGroup><Compile Include="../Shared/NotificationRelay.cs" Link="Infrastructure/NotificationRelay.cs" /></ItemGroup></Project>
+
+
 

@@ -1,114 +1,187 @@
-name: library-readers
-
-x-library-service: &library-service
-  restart: unless-stopped
-  environment: &library-environment
-    ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
-    Auth__InternalKey: ${LIBRARY_INTERNAL_KEY:?Set LIBRARY_INTERNAL_KEY in .env}
-    Auth__DemoSigningKey: ${LIBRARY_DEMO_SIGNING_KEY:-}
-    Auth__Authority: ${LIBRARY_AUTH_AUTHORITY:-}
-    Auth__Issuer: ${LIBRARY_AUTH_ISSUER:-}
-    Auth__SigningKey: ${LIBRARY_AUTH_SIGNING_KEY:-}
-    Auth__Audience: ${LIBRARY_AUTH_AUDIENCE:-library-api}
-    Auth__RoleClaim: ${LIBRARY_AUTH_ROLE_CLAIM:-role}
-    Demo__Inventory: ${LIBRARY_DEMO_INVENTORY:-false}
-    Jobs__IntervalSeconds: ${LIBRARY_JOB_SECONDS:-10}
-
+name: library
+x-environment: &environment
+  ASPNETCORE_ENVIRONMENT: Production
+  Auth__Issuer: Library.Auth
+  Auth__Audience: Library.Api
+  Auth__SigningKey: ${LIBRARY_JWT_KEY:?Set LIBRARY_JWT_KEY}
+  Auth__InternalKey: ${LIBRARY_INTERNAL_KEY:?Set LIBRARY_INTERNAL_KEY}
+  Jwt__SigningKey: ${LIBRARY_JWT_KEY:?Set LIBRARY_JWT_KEY}
+  Internal__ProvisioningKey: ${LIBRARY_INTERNAL_KEY:?Set LIBRARY_INTERNAL_KEY}
+  Services__Readers: http://readers:8080
+  Services__ReadersBaseUrl: http://readers:8080
+  Services__Fines: http://fines:8080
+  Services__FinesBaseUrl: http://fines:8080
+  Services__Payments: http://payments:8080
+  Services__PaymentsBaseUrl: http://payments:8080
+  Services__Catalog: http://catalog:8080
+  Services__CatalogBaseUrl: http://catalog:8080
+  Services__Reviews: http://reviews:8080
+  Services__ReviewsBaseUrl: http://reviews:8080
+  Services__Inventory: http://inventory:8080
+  Services__InventoryBaseUrl: http://inventory:8080
+  Services__Donations: http://donations:8080
+  Services__DonationsBaseUrl: http://donations:8080
+  Services__Recommendations: http://recommendations:8080
+  Services__RecommendationsBaseUrl: http://recommendations:8080
+  Services__Logging: http://logging:8080
+  Services__LoggingBaseUrl: http://logging:8080
+  Services__Auth: http://auth:8080
+  Services__AuthBaseUrl: http://auth:8080
+  Services__Loans: http://loans:8080
+  Services__LoansBaseUrl: http://loans:8080
+  Services__Reservations: http://reservations:8080
+  Services__ReservationsBaseUrl: http://reservations:8080
+  Services__Notifications: http://notifications:8080
+  Services__NotificationsBaseUrl: http://notifications:8080
 services:
   readers:
-    <<: *library-service
     build:
       context: .
       args:
-        PROJECT: Readers
+        PROJECT_PATH: Library.Readers.Api/Library.Readers.Api.csproj
+        ASSEMBLY: Library.Readers.Api.dll
     ports:
-      - "127.0.0.1:5101:8080"
-    volumes:
-      - readers-data:/data
-
+      - "127.0.0.1:7257:8080"
+    environment:
+      <<: *environment
+      ConnectionStrings__ReadersDb: ${READERS_DB_CONNECTION:?Set READERS_DB_CONNECTION}
+  fines:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: Library.Fines.Api/Library.Fines.Api.csproj
+        ASSEMBLY: Library.Fines.Api.dll
+    ports:
+      - "127.0.0.1:7258:8080"
+    environment:
+      <<: *environment
+      ConnectionStrings__FinesDb: ${FINES_DB_CONNECTION:?Set FINES_DB_CONNECTION}
+  payments:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: Library.Payments.Api/Library.Payments.Api.csproj
+        ASSEMBLY: Library.Payments.Api.dll
+    ports:
+      - "127.0.0.1:7259:8080"
+    environment:
+      <<: *environment
+      ConnectionStrings__PaymentsDb: ${PAYMENTS_DB_CONNECTION:?Set PAYMENTS_DB_CONNECTION}
+  catalog:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: Library.Catalog.Api/Library.Catalog.Api.csproj
+        ASSEMBLY: Library.Catalog.Api.dll
+    ports:
+      - "127.0.0.1:7260:8080"
+    environment:
+      <<: *environment
+      ConnectionStrings__CatalogDb: ${CATALOG_DB_CONNECTION:?Set CATALOG_DB_CONNECTION}
+  reviews:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: Library.Reviews.Api/Library.Reviews.Api.csproj
+        ASSEMBLY: Library.Reviews.Api.dll
+    ports:
+      - "127.0.0.1:7261:8080"
+    environment:
+      <<: *environment
+      ConnectionStrings__ReviewsDb: ${REVIEWS_DB_CONNECTION:?Set REVIEWS_DB_CONNECTION}
+  inventory:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: Library.Inventory.Api/Library.Inventory.Api.csproj
+        ASSEMBLY: Library.Inventory.Api.dll
+    ports:
+      - "127.0.0.1:7262:8080"
+    environment:
+      <<: *environment
+      ConnectionStrings__InventoryDb: ${INVENTORY_DB_CONNECTION:?Set INVENTORY_DB_CONNECTION}
+  donations:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: Library.Donations.Api/Library.Donations.Api.csproj
+        ASSEMBLY: Library.Donations.Api.dll
+    ports:
+      - "127.0.0.1:7263:8080"
+    environment:
+      <<: *environment
+      ConnectionStrings__DonationsDb: ${DONATIONS_DB_CONNECTION:?Set DONATIONS_DB_CONNECTION}
+  recommendations:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: Library.Recommendations.Api/Library.Recommendations.Api.csproj
+        ASSEMBLY: Library.Recommendations.Api.dll
+    ports:
+      - "127.0.0.1:7264:8080"
+    environment:
+      <<: *environment
+      ConnectionStrings__RecommendationsDb: ${RECOMMENDATIONS_DB_CONNECTION:?Set RECOMMENDATIONS_DB_CONNECTION}
+  logging:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: Library.Logging.Api/Library.Logging.Api.csproj
+        ASSEMBLY: Library.Logging.Api.dll
+    ports:
+      - "127.0.0.1:7265:8080"
+    environment:
+      <<: *environment
+      ConnectionStrings__LoggingDb: ${LOGGING_DB_CONNECTION:?Set LOGGING_DB_CONNECTION}
+  auth:
+    build:
+      context: .
+      args:
+        PROJECT_PATH: Library.Auth.Api/Library.Auth.Api.csproj
+        ASSEMBLY: Library.Auth.Api.dll
+    ports:
+      - "127.0.0.1:7266:8080"
+    environment:
+      <<: *environment
+      ConnectionStrings__AuthDb: ${AUTH_DB_CONNECTION:?Set AUTH_DB_CONNECTION}
   loans:
-    <<: *library-service
     build:
       context: .
       args:
-        PROJECT: Loans
+        PROJECT_PATH: services/Library.Loans/Library.Loans.csproj
+        ASSEMBLY: Library.Loans.dll
     ports:
-      - "127.0.0.1:5102:8080"
+      - "127.0.0.1:7267:8080"
+    environment:
+      <<: *environment
     volumes:
       - loans-data:/data
-    environment:
-      <<: *library-environment
-      Services__Readers: http://readers:8080
-      Services__Reservations: http://reservations:8080
-      Services__Fines: http://fines:8080
-      Services__Notifications: http://notifications:8080
-      Services__Inventory: ${LIBRARY_INVENTORY_URL:-}
-      Loans__DurationSeconds: ${LIBRARY_LOAN_SECONDS:-1209600}
-      Loans__ReminderLeadSeconds: ${LIBRARY_REMINDER_SECONDS:-86400}
-
   reservations:
-    <<: *library-service
     build:
       context: .
       args:
-        PROJECT: Reservations
+        PROJECT_PATH: services/Library.Reservations/Library.Reservations.csproj
+        ASSEMBLY: Library.Reservations.dll
     ports:
-      - "127.0.0.1:5103:8080"
+      - "127.0.0.1:7268:8080"
+    environment:
+      <<: *environment
     volumes:
       - reservations-data:/data
-    environment:
-      <<: *library-environment
-      Services__Readers: http://readers:8080
-      Services__Loans: http://loans:8080
-      Services__Notifications: http://notifications:8080
-      Services__Inventory: ${LIBRARY_INVENTORY_URL:-}
-      Reservations__PickupSeconds: ${LIBRARY_PICKUP_SECONDS:-172800}
-
-  fines:
-    <<: *library-service
-    build:
-      context: .
-      args:
-        PROJECT: Fines
-    ports:
-      - "127.0.0.1:5104:8080"
-    volumes:
-      - fines-data:/data
-    environment:
-      <<: *library-environment
-      Services__Payments: http://payments:8080
-      Services__Notifications: http://notifications:8080
-
-  payments:
-    <<: *library-service
-    build:
-      context: .
-      args:
-        PROJECT: Payments
-    ports:
-      - "127.0.0.1:5105:8080"
-    volumes:
-      - payments-data:/data
-    environment:
-      <<: *library-environment
-      Services__Fines: http://fines:8080
-      Services__Notifications: http://notifications:8080
-
   notifications:
-    <<: *library-service
     build:
       context: .
       args:
-        PROJECT: Notifications
+        PROJECT_PATH: services/Library.Notifications/Library.Notifications.csproj
+        ASSEMBLY: Library.Notifications.dll
     ports:
-      - "127.0.0.1:5106:8080"
+      - "127.0.0.1:7269:8080"
+    environment:
+      <<: *environment
     volumes:
       - notifications-data:/data
-
 volumes:
-  readers-data:
   loans-data:
   reservations-data:
-  fines-data:
-  payments-data:
   notifications-data:
+

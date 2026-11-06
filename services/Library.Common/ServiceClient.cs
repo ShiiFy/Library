@@ -97,8 +97,13 @@ public sealed class InventoryClient(ServiceClient client, IConfiguration config,
             throw ApiError.Conflict("This copy is outside circulation.");
     }
 
+    public async Task Change(Guid copyId, string action, CancellationToken ct)
+    {
+        await client.Post<object, object>("Inventory", $"/api/copies/{copyId}/state", new { operationId = copyId, action }, ct);
+    }
     private bool UseDemo => environment.IsDevelopment() && config.GetValue("Demo:Inventory", false);
 }
 
 public record InventoryBook(Guid BookId);
 public record InventoryCopy(Guid CopyId, Guid BookId, bool CanCirculate);
+

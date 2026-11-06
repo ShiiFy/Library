@@ -49,6 +49,7 @@ namespace Library.Inventory.Api.Services
                 "checkout" => "OnLoan",
                 "release" => "Available",
                 "return" => "Available",
+                "lost" => "Lost",
                 _ => throw new ApiException(400, "Допустимы reserve, checkout, release, return.")
             };
             var q = db.Items.Where(x => x.Id == id);
@@ -101,6 +102,7 @@ namespace Library.Inventory.Api.Services
         private static BookCopyResponse Map(BookCopy x) => new(x.Id, x.BookId, x.InventoryNumber, x.Status, x.OperationId, x.CreatedAtUtc);
     }
 }
+
 
 
 

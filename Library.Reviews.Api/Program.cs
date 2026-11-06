@@ -1,3 +1,4 @@
+using Library.Integration;
 using Library.Observability;
 using Library.Reviews.Api.Data;
 using Library.Reviews.Api.Infrastructure;
@@ -8,6 +9,8 @@ using Library.Reviews.Api.Clients;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 var builder = WebApplication.CreateBuilder(args);
+builder.AddLibraryIntegration();
+builder.Configuration.AddCommandLine(args);
 var connection = builder.Configuration.GetConnectionString("ReviewsDb") ?? throw new InvalidOperationException("Настройте ConnectionStrings:ReviewsDb.");
 builder.Services.AddDbContext<ReviewsDbContext>(o => o.UseNpgsql(connection));
 builder.Services.AddScoped<IReviewService, ReviewService>();
@@ -23,6 +26,7 @@ builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(o => { o.IncludeScopes = true; o.UseUtcTimestamp = true; o.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ"; });
 builder.Services.AddCentralRequestLogging();
 var app = builder.Build();
+app.UseLibraryAccess("Reviews");
 app.UseCentralRequestLogging("Library.Reviews.Api");
 app.Use(async (context, next) => { context.Response.Headers["X-Request-ID"] = context.TraceIdentifier; using (app.Logger.BeginScope(new Dictionary<string, object> { { "service", "reviews-service" }, { "requestId", context.TraceIdentifier } })) { await next(context); } });
 app.UseExceptionHandler();
@@ -32,6 +36,8 @@ app.MapControllers();
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });
 app.Run();
+
+
 
 
 

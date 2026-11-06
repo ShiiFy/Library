@@ -35,6 +35,7 @@ namespace Library.Recommendations.Api.Services
             var books = await booksTask;
             var reviews = await reviewsTask;
             var rated = reviews.Where(x => x.ReaderId == readerId).Select(x => x.BookId).ToHashSet();
+            rated.UnionWith(await client.LoanHistoryAsync(readerId,ct));
             var liked = reviews.Where(x => x.ReaderId == readerId && x.Rating >= 4).Select(x => x.BookId).ToHashSet();
             var authors = books.Where(x => liked.Contains(x.Id)).Select(x => x.Author).ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (pref.PreferredAuthor.Length > 0)
@@ -44,3 +45,4 @@ namespace Library.Recommendations.Api.Services
         }
     }
 }
+

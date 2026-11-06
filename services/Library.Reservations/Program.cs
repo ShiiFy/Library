@@ -58,7 +58,7 @@ reservations.MapGet("/books/{bookId:guid}/queue", async (Guid bookId, Reservatio
         .OrderBy(item => item.QueueNumber).ToListAsync(ct))).RequireAuthorization("Staff");
 
 reservations.MapPost("/{id:guid}/cancel", async (Guid id, ClaimsPrincipal user, ReservationsDb db,
-    ReservationQueue queue, TimeProvider clock, CancellationToken ct) =>
+    ReservationQueue queue, InventoryClient inventory, TimeProvider clock, CancellationToken ct) =>
 {
     await using var transaction = await db.Write(ct);
     var item = await db.Reservations.FindAsync([id], ct) ?? throw ApiError.Missing("Reservation");
@@ -68,7 +68,9 @@ reservations.MapPost("/{id:guid}/cancel", async (Guid id, ClaimsPrincipal user, 
     if (item.Status is ReservationStatus.Collected or ReservationStatus.Expired)
         throw ApiError.Conflict("This reservation is already closed.");
 
+    if (item.CopyId is Guid heldCopy) await inventory.Change(heldCopy, "release", ct);
     item.Status = ReservationStatus.Cancelled;
+    await db.SaveChangesAsync(ct);
     if (item.CopyId is Guid copyId)
         await queue.Assign(item.BookId, copyId, clock.GetUtcNow().UtcDateTime, ct);
 
@@ -151,3 +153,4 @@ internalApi.MapPost("/collected", async (ReservationCollected message, Reservati
 });
 
 app.Run();
+

@@ -1,3 +1,4 @@
+using Library.Integration;
 using Library.Observability;
 using Library.Fines.Api.Data;
 using Library.Fines.Api.HealthChecks;
@@ -8,6 +9,8 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddLibraryIntegration();
+builder.Configuration.AddCommandLine(args);
 
 var connectionString = builder.Configuration
     .GetConnectionString("FinesDb")
@@ -55,7 +58,10 @@ builder.Logging.AddJsonConsole(options =>
 });
 
 builder.Services.AddCentralRequestLogging();
+builder.Services.AddScoped<LoanChargeService>();
+builder.Services.AddHostedService<NotificationRelay>(sp=>new NotificationRelay(sp.GetRequiredService<IServiceScopeFactory>(),sp.GetRequiredService<IHttpClientFactory>(),sp.GetRequiredService<IConfiguration>(),sp.GetRequiredService<ILogger<NotificationRelay>>()){Read=async(sp,ct)=>{var db=sp.GetRequiredService<Library.Fines.Api.Data.FinesDbContext>();var rows=await db.Fines.AsNoTracking().Where(x=>x.Status!=Library.Fines.Api.Models.Enums.FineStatus.Cancelled).ToListAsync(ct);return rows.Select(x=>new NotificationEvent(NotificationRelay.EventId(x.Id,"fineCharged"),x.ReaderId,"fineCharged",$"Начислен штраф {x.Id}: {x.Amount:F2}.")).ToList();}});
 var app = builder.Build();
+app.UseLibraryAccess("Fines");
 app.UseCentralRequestLogging("Library.Fines.Api");
 
 // Добавляем имя сервиса и идентификатор запроса в логи.
@@ -97,4 +103,10 @@ app.MapHealthChecks("/ready", new HealthCheckOptions
     Predicate = check => check.Tags.Contains("ready")
 });
 
+app.MapIntegrationEndpoints();
 app.Run();
+
+
+
+
+

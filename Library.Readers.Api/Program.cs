@@ -1,3 +1,4 @@
+using Library.Integration;
 using Library.Observability;
 using Library.Readers.Api.Data;
 using Library.Readers.Api.HealthChecks;
@@ -8,6 +9,8 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddLibraryIntegration();
+builder.Configuration.AddCommandLine(args);
 
 var connectionString = builder.Configuration
     .GetConnectionString("ReadersDb")
@@ -49,6 +52,7 @@ builder.Logging.AddJsonConsole(options =>
 builder.Services.AddCentralRequestLogging();
 builder.Services.AddScoped<ReaderProvisioningService>();
 var app = builder.Build();
+app.UseLibraryAccess("Readers");
 app.UseCentralRequestLogging("Library.Readers.Api");
 
 // Добавляем имя сервиса и идентификатор запроса в логи.
@@ -90,5 +94,9 @@ app.MapHealthChecks("/ready", new HealthCheckOptions
     Predicate = check => check.Tags.Contains("ready")
 });
 
+app.MapIntegrationEndpoints();
 app.Run();
+
+
+
 

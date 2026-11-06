@@ -3,6 +3,12 @@ namespace Library.Recommendations.Api.Clients
 {
     public class LibraryClient(IHttpClientFactory factory)
     {
+        public async Task<List<Guid>> LoanHistoryAsync(Guid readerId, CancellationToken ct)
+        {
+            using var response=await factory.CreateClient("Loans").GetAsync($"/internal/loans/readers/{readerId}/history",ct);
+            if(!response.IsSuccessStatusCode)throw new ApiException(503,"История выдач недоступна.");
+            return await response.Content.ReadFromJsonAsync<List<Guid>>(ct)??new List<Guid>();
+        }
         public async Task ReaderAsync(Guid id, CancellationToken ct)
         {
             if (id == Guid.Empty)
@@ -35,4 +41,5 @@ namespace Library.Recommendations.Api.Clients
         public record Review(Guid BookId, Guid ReaderId, int Rating);
     }
 }
+
 

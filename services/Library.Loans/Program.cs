@@ -48,6 +48,7 @@ loans.MapPost("/", async (IssueForm form, LoansDb db, ServiceClient client, Inve
         Id = form.Id, ReaderId = form.ReaderId, BookId = form.BookId, CopyId = form.CopyId,
         IssuedAt = now, DueAt = now + LoanTiming.Duration(config), ReservationId = checkout.ReservationId
     };
+    await inventory.Change(form.CopyId, "checkout", ct);
     db.Loans.Add(loan);
     if (checkout.ReservationId is Guid collected)
     {
@@ -119,6 +120,9 @@ app.MapGet("/internal/loans/copies/{id:guid}/status", async (Guid id, LoansDb db
     TypedResults.Ok(new CopyStatus(await CopyIsFree(db, id, ct))))
     .RequireAuthorization("Internal").ExcludeFromDescription();
 
+app.MapGet("/internal/loans/readers/{id:guid}/history", async (Guid id, LoansDb db, CancellationToken ct) =>
+    TypedResults.Ok(await db.Loans.Where(x=>x.ReaderId==id).Select(x=>x.BookId).Distinct().ToListAsync(ct)))
+    .RequireAuthorization("Internal").ExcludeFromDescription();
 app.Run();
 
 static async Task<Loan> Find(LoansDb db, Guid id, CancellationToken ct) =>
@@ -147,12 +151,15 @@ static async Task<Loan> Close(LoansDb db, Guid id, LoanStatus status, TimeProvid
         db.Send("Fines", "/internal/fines/loan-charges",
             new LoanCharge(Guid.NewGuid(), id, loan.ReaderId, lateDays, status == LoanStatus.Lost), now);
     }
+    var inventoryMessage = db.Send("Inventory", $"/api/copies/{loan.CopyId}/state", new { operationId = loan.CopyId, action = status == LoanStatus.Returned ? "return" : "lost" }, now);
     if (status == LoanStatus.Returned)
     {
         loan.ReleaseMessageId = db.Send("Reservations", "/internal/reservations/copies/released",
-            new CopyReleased(Guid.NewGuid(), loan.BookId, loan.CopyId), now, loan.CollectionMessageId);
+            new CopyReleased(Guid.NewGuid(), loan.BookId, loan.CopyId), now, inventoryMessage);
     }
 
     await db.Commit(transaction, ct);
     return loan;
 }
+
+

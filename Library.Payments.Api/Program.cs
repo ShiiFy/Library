@@ -1,3 +1,4 @@
+using Library.Integration;
 using Library.Observability;
 using Library.Payments.Api.Clients;
 using Library.Payments.Api.Data;
@@ -9,6 +10,8 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddLibraryIntegration();
+builder.Configuration.AddCommandLine(args);
 var connection = builder.Configuration.GetConnectionString("PaymentsDb")
     ?? throw new InvalidOperationException("Настройте ConnectionStrings:PaymentsDb через User Secrets.");
 builder.Services.AddDbContext<PaymentsDbContext>(options => options.UseNpgsql(connection));
@@ -33,7 +36,9 @@ builder.Logging.AddJsonConsole(options =>
     options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
 });
 builder.Services.AddCentralRequestLogging();
+builder.Services.AddHostedService<NotificationRelay>(sp=>new NotificationRelay(sp.GetRequiredService<IServiceScopeFactory>(),sp.GetRequiredService<IHttpClientFactory>(),sp.GetRequiredService<IConfiguration>(),sp.GetRequiredService<ILogger<NotificationRelay>>()){Read=async(sp,ct)=>{var db=sp.GetRequiredService<Library.Payments.Api.Data.PaymentsDbContext>();var rows=await db.Payments.AsNoTracking().Where(x=>x.Status=="Succeeded"||x.Status=="Rejected").ToListAsync(ct);return rows.Select(x=>new NotificationEvent(NotificationRelay.EventId(x.Id,x.Status),x.ReaderId,x.Status=="Succeeded"?"paymentSucceeded":"paymentFailed",$"Платёж {x.Id}: {x.Status}.")).ToList();}});
 var app = builder.Build();
+app.UseLibraryAccess("Payments");
 app.UseCentralRequestLogging("Library.Payments.Api");
 app.Use(async (context, next) =>
 {
@@ -51,4 +56,7 @@ app.MapControllers();
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready", new HealthCheckOptions { Predicate = x => x.Tags.Contains("ready") });
 app.Run();
+
+
+
 

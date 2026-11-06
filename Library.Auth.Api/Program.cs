@@ -1,3 +1,4 @@
+using Library.Integration;
 using Library.Auth.Api.Data;
 using Library.Auth.Api.Services;
 using Library.Auth.Api.Services.Interface;
@@ -10,8 +11,9 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.RateLimiting;
 var builder = WebApplication.CreateBuilder(args);
+builder.AddLibraryIntegration();
+builder.Configuration.AddCommandLine(args);
 var key = Convert.FromBase64String(builder.Configuration["Jwt:SigningKey"] ?? throw new InvalidOperationException("Настройте Jwt:SigningKey в User Secrets (Base64, 32+ случайных байта)."));
 if (key.Length < 32) throw new InvalidOperationException("Jwt:SigningKey слишком короткий.");
 builder.Services.AddDbContext<AuthDbContext>(o => o.UseNpgsql(builder.Configuration.GetConnectionString("AuthDb") ?? throw new InvalidOperationException("Настройте AuthDb.")));
@@ -49,6 +51,19 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: new[] { "ready" });
 builder.Logging.AddJsonConsole();
 var app = builder.Build();
+var promoteIndex = Array.IndexOf(args, "--promote-user");
+if (promoteIndex >= 0)
+{
+    if (promoteIndex + 1 >= args.Length) throw new InvalidOperationException("Укажите email существующего пользователя.");
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+    var email = args[promoteIndex + 1].Trim().ToUpperInvariant();
+    var count = await db.Users.Where(x => x.Email == email).ExecuteUpdateAsync(s => s.SetProperty(x => x.Role, "admin"));
+    if (count != 1) throw new InvalidOperationException("Пользователь не найден.");
+    Console.WriteLine("Роль admin назначена. Выполните новый вход.");
+    return;
+}
+app.UseLibraryAccess("Auth");
 app.UseExceptionHandler();
 app.UseHttpsRedirection();
 app.UseAuthentication();
@@ -60,5 +75,8 @@ app.MapControllers();
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });
 app.Run();
+
+
+
 
 
