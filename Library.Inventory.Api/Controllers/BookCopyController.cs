@@ -7,6 +7,8 @@ namespace Library.Inventory.Api.Controllers
     [ApiController, Route("api/copies")]
     public class BookCopyController(IBookCopyService service) : ControllerBase
     {
+        [HttpPut("{id:guid}")]
+        public async Task<ActionResult<BookCopyResponse>> Ensure(Guid id, CreateBookCopyRequest request, CancellationToken ct) => Ok(await service.EnsureAsync(id, request, ct));
         [HttpPost]
         public async Task<ActionResult<BookCopyResponse>> Create(CreateBookCopyRequest request, CancellationToken ct)
         {
@@ -26,5 +28,6 @@ namespace Library.Inventory.Api.Controllers
         [HttpPost("{id:guid}/state")] public async Task<ActionResult<BookCopyResponse>> State(Guid id, StateRequest request, CancellationToken ct) => Ok(await service.StateAsync(id, request, ct));
     }
 }
+
 
 

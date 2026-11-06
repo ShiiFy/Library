@@ -65,8 +65,42 @@ namespace Library.Inventory.Api.Services
                 throw new ApiException(409, "Экземпляр занят другой операцией или переход недопустим.");
             return Map(item);
         }
+        // The caller supplies a stable ID, allowing safe retries after a lost response.
+        public async Task<BookCopyResponse> EnsureAsync(Guid id, CreateBookCopyRequest r, CancellationToken ct)
+        {
+            Validator.ValidateObject(r, new ValidationContext(r), true);
+            if (id == Guid.Empty || r.BookId == Guid.Empty)
+                throw new ApiException(400, "Идентификаторы обязательны.");
+            var number = r.InventoryNumber.Trim();
+            var existing = await db.Items.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+            if (existing != null)
+                return Replay(existing, r.BookId, number);
+            await dependencies.RequireAsync("Catalog", "books", r.BookId, ct);
+            var item = new BookCopy { Id = id, BookId = r.BookId, InventoryNumber = number };
+            db.Items.Add(item);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+            {
+                db.Entry(item).State = EntityState.Detached;
+                existing = await db.Items.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+                if (existing == null)
+                    throw new ApiException(409, "Инвентарный номер уже занят.");
+                return Replay(existing, r.BookId, number);
+            }
+            return Map(item);
+        }
+        private static BookCopyResponse Replay(BookCopy item, Guid bookId, string number)
+        {
+            if (item.BookId != bookId || item.InventoryNumber != number)
+                throw new ApiException(409, "Этот идентификатор экземпляра уже использован с другими данными.");
+            return Map(item);
+        }
         private static BookCopyResponse Map(BookCopy x) => new(x.Id, x.BookId, x.InventoryNumber, x.Status, x.OperationId, x.CreatedAtUtc);
     }
 }
+
 
 

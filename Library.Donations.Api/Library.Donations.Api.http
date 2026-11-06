@@ -1,0 +1,64 @@
+@baseUrl = https://localhost:7263
+@readerId = REPLACE_WITH_READER_ID
+@bookId = REPLACE_WITH_CATALOG_BOOK_ID
+@isbn = REPLACE_WITH_CATALOG_ISBN
+@demandId = REPLACE_AFTER_CREATE
+@donationId = REPLACE_AFTER_CREATE
+
+### 1. Ready
+GET {{baseUrl}}/ready
+
+### 2. Library publishes demand; copy id to demandId
+POST {{baseUrl}}/api/book-demands
+Content-Type: application/json
+
+{"title":"Нужная книга","author":"Автор","isbn":"{{isbn}}","interestedCount":3,"note":"Примем книгу в хорошем состоянии."}
+
+### 3. Public list, no seeker identities
+GET {{baseUrl}}/api/book-demands
+
+### 4. Donor offers book; copy id to donationId
+POST {{baseUrl}}/api/donations
+Content-Type: application/json
+
+{"readerId":"{{readerId}}","demandId":"{{demandId}}","title":"Нужная книга","author":"Автор","isbn":"{{isbn}}","condition":"Хорошее состояние, все страницы на месте."}
+
+### 5. Before approval: 409
+POST {{baseUrl}}/api/donations/{{donationId}}/receive
+
+### 6. Staff approves: Approved, no copy yet
+POST {{baseUrl}}/api/donations/{{donationId}}/approve
+Content-Type: application/json
+
+{"bookId":"{{bookId}}"}
+
+### 7. Physically received: Received with CopyId. Repeat: same CopyId.
+POST {{baseUrl}}/api/donations/{{donationId}}/receive
+
+### 8. Copy ID equals donation ID
+GET https://localhost:7262/api/copies/{{donationId}}
+
+### 9. ReceivedCopies=1
+GET {{baseUrl}}/api/book-demands/{{demandId}}
+
+### 10. Close demand
+PUT {{baseUrl}}/api/book-demands/{{demandId}}
+Content-Type: application/json
+
+{"interestedCount":3,"isOpen":false}
+
+### 11. Repeat step 4: 409. View offers (staff endpoint)
+GET {{baseUrl}}/api/donations?demandId={{demandId}}
+
+### 12. Standalone offer; use returned ID for the next request
+POST {{baseUrl}}/api/donations
+Content-Type: application/json
+
+{"readerId":"{{readerId}}","title":"Другая книга","author":"Автор","condition":"Повреждён переплёт"}
+
+### 13. Replace ID with a Pending offer ID, then reject
+POST {{baseUrl}}/api/donations/REPLACE_WITH_PENDING_DONATION_ID/reject
+Content-Type: application/json
+
+{"reason":"Библиотека не принимает книги с таким повреждением."}
+
