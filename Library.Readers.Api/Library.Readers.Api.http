@@ -1,0 +1,63 @@
+﻿@baseUrl = https://localhost:7257
+@readerId = b49bab50-f560-4d97-8618-3ee9dbcac7c9
+
+### Проверка сервиса
+GET {{baseUrl}}/health
+
+### Создать читателя
+POST {{baseUrl}}/api/readers
+Content-Type: application/json
+
+{
+  "fullName": "Иван Петренко",
+  "email": "ivan@example.com"
+}
+
+### Получить читателя по ID
+GET {{baseUrl}}/api/readers/b49bab50-f560-4d97-8618-3ee9dbcac7c9
+
+### Обновить профиль читателя
+PUT {{baseUrl}}/api/readers/b49bab50-f560-4d97-8618-3ee9dbcac7c9
+Content-Type: application/json
+
+{
+  "fullName": "Иван Александрович Петренко",
+  "email": "ivan.updated@example.com"
+}
+
+### Готовность сервиса и доступность БД
+GET {{baseUrl}}/ready
+
+### Первая страница читателей
+GET {{baseUrl}}/api/readers?page=1&pageSize=10
+
+### Поиск по имени, email или номеру билета
+GET {{baseUrl}}/api/readers?search=ivan&page=1&pageSize=10
+
+### Заблокировать читателя
+PATCH {{baseUrl}}/api/readers/{{readerId}}/block
+Content-Type: application/json
+
+{
+  "isBlocked": true
+}
+
+### Только заблокированные
+GET {{baseUrl}}/api/readers?isBlocked=true
+
+### Разблокировать читателя
+PATCH {{baseUrl}}/api/readers/{{readerId}}/block
+Content-Type: application/json
+
+{
+  "isBlocked": false
+}
+
+### Некорректная страница — ожидается 400
+GET {{baseUrl}}/api/readers?page=0
+
+### Отсутствует состояние блокировки — ожидается 400
+PATCH {{baseUrl}}/api/readers/{{readerId}}/block
+Content-Type: application/json
+
+{}

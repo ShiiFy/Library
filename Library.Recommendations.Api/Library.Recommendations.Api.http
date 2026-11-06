@@ -1,0 +1,21 @@
+@baseUrl = https://localhost:7264
+@readerId = REPLACE_WITH_EXISTING_READER_ID
+
+### Ready
+GET {{baseUrl}}/ready
+
+### Store preference. Use exact author name from Catalog.
+PUT {{baseUrl}}/api/recommendations/readers/{{readerId}}/preferences
+Content-Type: application/json
+
+{"preferredAuthor":"Михаил Булгаков"}
+
+### Read preference
+GET {{baseUrl}}/api/recommendations/readers/{{readerId}}/preferences
+
+### Recommendations
+GET {{baseUrl}}/api/recommendations/readers/{{readerId}}?limit=10
+
+### Invalid limit: 400
+GET {{baseUrl}}/api/recommendations/readers/{{readerId}}?limit=0
+
