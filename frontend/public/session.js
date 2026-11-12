@@ -1,10 +1,15 @@
-// Each tab keeps its own refresh session; the server owns its 30-day expiry.
+// Tabs choose accounts independently; tabs using the same account share its token pair.
 export function createSession(rawApi, onChange) {
     const key = "library-auth-session";
     const known = new Map();
     let pending = null;
     function read() {
-        try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+        try {
+            const selected = JSON.parse(sessionStorage.getItem(key));
+            if (!selected) return null;
+            const shared = localStorage.getItem(`${key}-${selected.userId}`);
+            return shared ? JSON.parse(shared) : selected;
+        } catch { return null; }
     }
     function remember(session) {
         if (session?.accessToken) known.set(session.accessToken, session.sessionId);
@@ -13,13 +18,28 @@ export function createSession(rawApi, onChange) {
     function save(session) {
         remember(session);
         sessionStorage.setItem(key, JSON.stringify(session));
+        localStorage.setItem(`${key}-${session.userId}`, JSON.stringify(session));
         onChange(session);
     }
     function clear() {
+        const current = read();
+        if (current) localStorage.removeItem(`${key}-${current.userId}`);
         sessionStorage.removeItem(key);
         onChange(null);
     }
     remember(read());
+    window.addEventListener("storage", event => {
+        const selected = JSON.parse(sessionStorage.getItem(key) || "null");
+        if (!selected || event.key !== `${key}-${selected.userId}`) return;
+        if (!event.newValue) {
+            sessionStorage.removeItem(key);
+            onChange(null);
+        } else {
+            const session = remember(JSON.parse(event.newValue));
+            sessionStorage.setItem(key, JSON.stringify(session));
+            onChange(session);
+        }
+    });
     async function exchange(token, force) {
         const session = remember(read());
         if (!session || known.get(token) !== session.sessionId) return token;

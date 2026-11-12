@@ -44,6 +44,11 @@ const diagnostics = new Map([
     ["/staff/diagnostics/journal", "journal"],
 ]);
 const sessionKey = "library-session-token";
+let browserId = localStorage.getItem("library-browser-id");
+if (!browserId) {
+    browserId = crypto.randomUUID();
+    localStorage.setItem("library-browser-id", browserId);
+}
 let user = null;
 let demoProfiles = [];
 let loadingProfiles = false;
@@ -70,6 +75,11 @@ const journalPageSize = 50;
 const session = createSession(createApi(() => {}), current => {
     if (!user) return;
     if (current?.userId === user.profile.id) user.token = current.accessToken;
+    else if (!current) {
+        user = null;
+        renderAuth();
+        setView({ scroll: false });
+    }
 });
 const api = createApi(() => {}, session.resolve);
 const pollNotifications = startNotifications(api, () => user);
@@ -655,7 +665,7 @@ $("credentials-form").addEventListener("submit", async event => {
             if (!created.ok) throw new Error(errorMessage(created));
             credentialsMode(false);
         }
-        const login = await api("auth", "/api/auth/login", {method:"POST", body:{email,password,device:"Библиотека Лист"}});
+        const login = await api("auth", "/api/auth/login", {method:"POST", requestHeaders:{"X-Library-Device":browserId}, body:{email,password,device:"browser:"+browserId}});
         if (!login.ok) throw new Error(errorMessage(login));
         const identity = await api("auth", "/api/auth/me", {token:login.data.accessToken});
         if (!identity.ok) throw new Error(errorMessage(identity));
@@ -681,7 +691,7 @@ async function loginDemo(profile) {
     $("auth-message").textContent = "Ожидаем ответ Auth…";
     try {
         const login = await api("auth", `/api/auth/demo/${profile.key}`, {
-            method: "POST", requestHeaders: { "X-Library-Demo": "local" },
+            method: "POST", requestHeaders: { "X-Library-Demo": "local", "X-Library-Device": browserId },
         });
         if (!login.ok) throw new Error(errorMessage(login));
         const identity = await api("auth", "/api/auth/me", { token: login.data.accessToken });

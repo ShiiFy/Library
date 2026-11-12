@@ -508,11 +508,36 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                         title: item.fullName, status: item.isBlocked ? "Заблокирован" : "Действует",
                     }), "");
                 });
-                showInto(section(container, "Активные сеансы"), async () => records(
-                    await list("auth", "/api/auth/sessions", undefined, { paged: false }),
-                    session => ({ title: session.isCurrent ? "Текущий сеанс" : "Сеанс входа",
-                        detail: line(shortDate(session.createdAtUtc), session.expiresAtUtc && `Действует до ${shortDate(session.expiresAtUtc)}`) }),
-                    "Активных сеансов нет."));
+                const sessionsPanel = section(container, "Сеансы входа");
+                function loadSessions() {
+                    showInto(sessionsPanel, async () => {
+                        const sessions = await get("auth", "/api/auth/sessions");
+                        async function endSessions(ids) {
+                            try {
+                                for (const id of ids) {
+                                    const result = await api("auth", "/api/auth/sessions/" + id,
+                                        { method: "DELETE", token: user.token, signal });
+                                    if (!result.ok) throw new Error(errorMessage(result));
+                                }
+                                loadSessions();
+                            } catch (error) {
+                                sessionsPanel.append(el("p", "result-error", error.message));
+                            }
+                        }
+                        const content = el("div");
+                        const others = sessions.filter(item => !item.isCurrent);
+                        if (others.length) content.append(button("Завершить остальные сеансы",
+                            () => endSessions(others.map(item => item.id))));
+                        content.append(records(sessions, item => ({
+                            title: item.isCurrent ? "Текущий сеанс" : "Другой сеанс",
+                            detail: line(shortDate(item.createdAtUtc),
+                                item.expiresAtUtc && ("Действует до " + shortDate(item.expiresAtUtc))),
+                            control: !item.isCurrent && button("Завершить", () => endSessions([item.id])),
+                        }), "Сеансов нет."));
+                        return content;
+                    });
+                }
+                loadSessions();
                 return;
             }
             container.append(subnav(["/reader", "Мой кабинет"], readerPages, route));
