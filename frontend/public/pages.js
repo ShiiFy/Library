@@ -7,7 +7,7 @@ const readerPages = [
     ["/reader/reservations", "Мои брони", "bookmark", "Место в очереди и книги, готовые к выдаче."],
     ["/reader/fines", "Штрафы и платежи", "card", "Начисления и история учебных оплат."],
     ["/reader/notifications", "Уведомления", "bell", "Сообщения о книгах, сроках и платежах."],
-    ["/reader/recommendations", "Рекомендации", "sparkle", "Книги по вашим оценкам и любимым авторам."],
+    ["/reader/recommendations", "Рекомендации", "sparkle", "Книги по вашему выбору, оценкам и любимым авторам."],
 ];
 
 const staffPages = [
@@ -30,11 +30,29 @@ export const bookRoute = /^\/catalog\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{1
 const money = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 const line = (...parts) => parts.filter(Boolean).join(" · ");
 const coverTones = ["pine", "wine", "clay", "blue", "olive", "plum"];
-const active = (item, ...states) => states.includes(item.status);
+const active = (item, ...states) => states.some(status => status.toLowerCase() === item.status?.toLowerCase());
 
 export function createLibraryPages({ container, api, el, iconElement, openAccount, openAction }) {
     let controller;
     const readerSelections = new Map();
+    const openReservationReaders = new Set();
+    const bookSelections = new WeakMap();
+
+    function selectBook(user, bookId) {
+        const previous = bookSelections.get(user);
+        if (previous?.bookId === bookId) return previous.request;
+
+        // Send selections in order even when the reader leaves a page while a save is in flight.
+        const request = Promise.resolve(previous?.request).then(() =>
+            api("recommendations", `/api/recommendations/readers/${user.profile.id}/selection`, {
+                method: "PUT", body: { bookId }, token: user.token, quiet: true,
+            })
+        ).finally(() => {
+            if (bookSelections.get(user)?.request === request) bookSelections.delete(user);
+        });
+        bookSelections.set(user, { bookId, request });
+        return request;
+    }
 
     function button(title, click, primary = false) {
         const control = el("button", `button button-${primary ? "primary" : "outline"}`, title);
@@ -96,6 +114,7 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
             anchor.className = "book-card";
             const caption = el("div", "book-caption");
             caption.append(el("p", "book-author", book.author), el("h3", "", book.title));
+            if (book.genre) caption.append(el("span", "library-badge", book.genre));
             if (book.reason) caption.append(el("p", "book-author", book.reason));
             if (stock) {
                 const available = stock.get(book.id) ?? 0;
@@ -170,6 +189,7 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
         const bookIndex = async () => new Map((await books()).map(book => [book.id, book]));
         const readerId = profile?.id;
         const own = { readerId };
+        const recommendationPath = `/api/recommendations/readers/${readerId}`;
 
         async function get(service, path, publicRead = false) {
             const record = await api(service, path, { quiet: true, signal, token: publicRead ? undefined : user?.token });
@@ -207,10 +227,12 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                     : el("p", "library-empty", "Каталог готовится к открытию.");
                 const authors = [...new Set(allBooks.map(book => book.author))].sort((a, b) => a.localeCompare(b, "ru"));
                 const author = selectField("Автор", [["", "Все авторы"], ...authors.map(name => [name, name])]);
+                const genres = [...new Set(allBooks.map(book => book.genre).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
+                const genre = selectField("Жанр", [["", "Все жанры"], ...genres.map(name => [name, name])]);
                 const availability = selectField("Наличие", [["all", "Все издания"], ["available", "Есть свободный экземпляр"]]);
                 const sort = selectField("Сортировка", [["new", "По поступлению"], ["title", "По названию"]]);
                 const filters = el("div", "library-filters");
-                filters.append(author.field);
+                filters.append(author.field, genre.field);
                 if (stock) filters.append(availability.field);
                 filters.append(sort.field);
                 const view = el("div");
@@ -222,6 +244,7 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                 let page = 1;
                 function update() {
                     const matches = allBooks.filter(book => (!author.select.value || book.author === author.select.value)
+                        && (!genre.select.value || book.genre === genre.select.value)
                         && (availability.select.value === "all" || stock?.has(book.id)));
                     if (sort.select.value === "title") matches.sort((a, b) => a.title.localeCompare(b.title, "ru"));
                     count.textContent = `Найдено изданий · ${matches.length}`;
@@ -241,6 +264,16 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                 filters.addEventListener("change", () => { page = 1; update(); });
                 update();
                 return view;
+            });
+        }
+
+        function showRecommendations(target, limit, selection = null) {
+            showInto(target, async () => {
+                const saved = await (selection?.() ?? bookSelections.get(user)?.request);
+                if (saved && !saved.ok) throw new Error(errorMessage(saved));
+                const recommendations = await get("recommendations", `${recommendationPath}?limit=${limit}`);
+                return recommendations.length ? bookGrid(recommendations)
+                    : el("p", "library-empty", "Пока нет новых рекомендаций.");
             });
         }
 
@@ -339,27 +372,77 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
             });
         }
 
+        function showReservationReaders(target) {
+            showInto(target, async () => {
+                const reservations = await list("reservations", "/api/reservations/active", undefined, { paged: false });
+                if (!reservations.length) return el("p", "library-empty", "Действующих броней пока нет.");
+
+                const [readers, catalog, copies] = await Promise.all([
+                    list("readers", "/api/readers"),
+                    bookIndex(),
+                    publicList("inventory", "/api/copies").catch(() => null),
+                ]);
+                const readerIndex = new Map(readers.map(reader => [reader.id, reader]));
+                const copiesById = new Map(copies?.map(copy => [copy.id, copy]));
+                const freeCounts = new Map();
+                for (const copy of copies ?? []) {
+                    if (active(copy, "Available")) freeCounts.set(copy.bookId, (freeCounts.get(copy.bookId) ?? 0) + 1);
+                }
+                const firstWaiting = new Map();
+                for (const reservation of reservations) {
+                    if (active(reservation, "Waiting") && !firstWaiting.has(reservation.bookId))
+                        firstWaiting.set(reservation.bookId, reservation.id);
+                }
+
+                const groups = el("div", "reservation-readers");
+                for (const [owner, rows] of Map.groupBy(reservations, reservation => reservation.readerId)) {
+                    const reader = readerIndex.get(owner);
+                    const details = el("details", "reservation-reader");
+                    details.open = openReservationReaders.has(owner);
+                    details.addEventListener("toggle", () => {
+                        if (details.open) openReservationReaders.add(owner);
+                        else openReservationReaders.delete(owner);
+                    });
+                    const summary = el("summary", "", line(reader?.fullName ?? "Читатель без профиля", reader?.libraryCardNumber));
+                    summary.append(el("span", "library-badge", `Броней · ${rows.length}`));
+                    details.append(summary, records(rows, reservation => {
+                        const book = catalog.get(reservation.bookId);
+                        const held = copiesById.get(reservation.copyId);
+                        const ready = active(reservation, "Ready") && held && active(held, "Reserved")
+                            && held.operationId === reservation.id;
+                        const issued = active(reservation, "Ready") && held && active(held, "OnLoan");
+                        const free = freeCounts.get(reservation.bookId) ?? 0;
+                        const availability = !copies ? "Наличие недоступно" : ready
+                            ? `Для читателя отложен экземпляр ${held.inventoryNumber}`
+                            : issued ? "Экземпляр уже выдан"
+                                : free ? `Свободных экземпляров · ${free}` : "Свободных экземпляров нет";
+                        const fixed = { bookId: reservation.bookId };
+                        return {
+                            title: book ? bookLink(book.id, book.title) : "Книга из фонда",
+                            detail: line(book?.author, availability, active(reservation, "Waiting") && `Номер в очереди ${reservation.queueNumber}`,
+                                reservation.pickupBy && `Забрать до ${shortDate(reservation.pickupBy)}`),
+                            status: issued ? "Выдана" : withStatus(reservation),
+                            control: ready ? action("issue", { ...fixed, readerId: owner, copyId: held.id }, "Выдать")
+                                : free > 0 && firstWaiting.get(reservation.bookId) === reservation.id
+                                    && action("offer", fixed),
+                        };
+                    }));
+                    groups.append(details);
+                }
+                return groups;
+            });
+        }
+
         if (route === "/") {
-            const hero = el("header", "library-hero");
-            const intro = el("div", "library-hero-copy");
-            intro.append(el("div", "eyebrow", "ЭЛЕКТРОННАЯ БИБЛИОТЕКА"),
-                el("h1", "", "Библиотека «Лист»"), el("p", "", "Найдите книгу, проверьте наличие и оформите бронь."),
-                actions(link("/catalog", "Открыть каталог →", "button button-primary"),
-                    link("/reader", "Мой кабинет", "button button-outline")));
-            const art = el("div", "shelf-art");
-            art.setAttribute("aria-hidden", "true");
-            art.append(...["", "", "", "", ""].map(() => el("span")));
-            hero.append(intro, art);
-            container.append(hero);
-            const featured = section(container, "На книжной полке", "featured library-section");
-            shelf(featured, true);
-            container.append(tiles([
-                ["/catalog", "Найти книгу", "book", "Каталог с фильтрами по автору и наличию."],
-                ["/reader", "Мой читательский билет", "user", "Выдачи, брони и сообщения библиотеки."],
-                ["/donations", "Подарить книгу", "gift", "Предложите издание в библиотечный фонд."],
-            ]));
+            const header = heading(user ? "Рекомендации для вас" : "Рекомендации");
+            if (!user) header.append(actions(button("Войти для персональной подборки", openAccount)));
+            container.append(header);
+            const featured = section(container, "", "home-recommendations");
+            if (user) showRecommendations(featured, 12);
+            else shelf(featured, true);
+            container.append(actions(link("/catalog", "Открыть весь каталог", "button button-primary")));
         } else if (route === "/catalog") {
-            container.append(heading("Каталог книг", "Выберите автора или отфильтруйте издания по наличию."));
+            container.append(heading("Каталог книг", "Выберите автора, жанр или наличие экземпляров."));
             shelf(section(container, ""), false);
         } else if (bookRoute.test(route)) {
             const bookId = route.match(bookRoute)[1].toLowerCase();
@@ -371,7 +454,7 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                 const header = el("div", "book-detail");
                 const description = el("div");
                 description.append(heading(book.title, book.author, "КАРТОЧКА ИЗДАНИЯ"),
-                    el("p", "book-isbn", `ISBN ${book.isbn}`),
+                    el("p", "book-isbn", line(book.genre, `ISBN ${book.isbn}`)),
                     actions(action("reserve", { bookId }, "Забронировать", true), action("review", { bookId })));
                 header.append(cover(book), description);
                 body.append(header);
@@ -392,6 +475,9 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                     }), "Пока никто не оставил отзыв."));
                     return content;
                 });
+                if (user && !signal.aborted) {
+                    showRecommendations(section(body, "Вам может понравиться"), 4, () => selectBook(user, bookId));
+                }
                 return body;
             });
         } else if (route === "/donations") {
@@ -447,17 +533,13 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                         control: !notification.readAt && action("read-notification", { notificationId: notification.id }) }),
                     "Сообщений пока нет."));
             } else if (route === "/reader/recommendations") {
-                const base = `/api/recommendations/readers/${readerId}`;
                 const preference = section(container, "Читательские предпочтения");
                 showInto(preference, async () => {
-                    const { preferredAuthor } = await get("recommendations", `${base}/preferences`);
+                    const { preferredAuthor } = await get("recommendations", `${recommendationPath}/preferences`);
                     return el("p", "", preferredAuthor ? `Любимый автор · ${preferredAuthor}` : "Любимый автор пока не выбран.");
                 });
                 preference.parentElement.append(actions(action("preference", own, undefined, true)));
-                showInto(section(container, "Подборка для вас"), async () => {
-                    const recommendations = await list("recommendations", base, undefined, { paged: false });
-                    return recommendations.length ? bookGrid(recommendations) : el("p", "library-empty", "Пока нет новых рекомендаций.");
-                });
+                showRecommendations(section(container, "Подборка для вас"), 16);
             }
         } else if (route.startsWith("/staff")) {
             container.append(heading(pageNames.get(route), route === "/staff" ? "Фонд, обслуживание читателей и учёт платежей." : "", "РАБОЧЕЕ МЕСТО БИБЛИОТЕКАРЯ"));
@@ -474,6 +556,7 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                     control: action("add-copy", { bookId: book.id }),
                 }), "Каталог пока пуст."));
             } else if (route === "/staff/circulation") {
+                showReservationReaders(section(container, "Читатели с бронями"));
                 container.append(actions(action("issue", {}, undefined, true), action("return"), action("lost")));
                 chooseReader(section(container, "Выдачи читателя"), (target, owner) => {
                     showInto(target, async () => loanRows(

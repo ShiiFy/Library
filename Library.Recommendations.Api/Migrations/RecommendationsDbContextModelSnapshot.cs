@@ -33,6 +33,9 @@ namespace Library.Recommendations.Api.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<Guid?>("LastSelectedBookId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("ReaderId");
 
                     b.ToTable("reader_preferences", (string)null);

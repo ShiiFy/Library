@@ -83,7 +83,7 @@ Call GET 7257 "/api/readers/$($staff.id)" $null 403 $token | Out-Null
 Call GET 7265 '/api/logs' $null 403 $token | Out-Null
 Call GET 7267 "/Internal/loans/readers/$($reader.id)/history" $null 401 $admin | Out-Null
 Call GET 7257 "/Internal/readers/$($reader.id)/eligibility" $null 401 $admin | Out-Null
-Call POST 7260 '/api/books' @{ title = 'Denied'; author = 'QA'; isbn = $tag } 403 $token | Out-Null
+Call POST 7260 '/api/books' @{ title = 'Обыкновенная история'; author = 'Иван Гончаров'; isbn = $tag } 403 $token | Out-Null
 $preflight = Invoke-WebRequest -Method Options 'http://127.0.0.1:7266/api/auth/login' -NoProxy -Headers @{
     Origin = 'http://localhost:5173'
     'Access-Control-Request-Method' = 'POST'
@@ -91,7 +91,7 @@ $preflight = Invoke-WebRequest -Method Options 'http://127.0.0.1:7266/api/auth/l
 }
 Check ($preflight.Headers['Access-Control-Allow-Origin'] -contains 'http://localhost:5173') 'Frontend CORS preflight succeeds'
 
-$book = Call POST 7260 '/api/books' @{ title = "QA Integrated $tag"; author = 'QA Integration'; isbn = $tag } 201 $admin
+$book = Call POST 7260 '/api/books' @{ title = 'Обыкновенная история'; author = 'Иван Гончаров'; isbn = $tag; genre = 'Реализм' } 201 $admin
 $copy = Call POST 7262 '/api/copies' @{ bookId = $book.id; inventoryNumber = "QA-$tag" } 201 $admin
 $reservation = Call POST 7268 '/api/reservations' @{ id = [guid]::NewGuid(); bookId = $book.id } 200 $token
 Call POST 7268 "/api/reservations/books/$($book.id)/offer" @{ copyId = $copy.id } 200 $admin | Out-Null

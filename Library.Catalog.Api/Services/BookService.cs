@@ -17,6 +17,7 @@ namespace Library.Catalog.Api.Services
             if (string.IsNullOrWhiteSpace(r.Title) || string.IsNullOrWhiteSpace(r.Author))
                 throw new ApiException(400, "Название и автор обязательны.");
             var item = new Book { Title = r.Title.Trim(), Author = r.Author.Trim(), Isbn = r.Isbn };
+            item.Genre = string.IsNullOrWhiteSpace(r.Genre) ? null : r.Genre.Trim();
             db.Items.Add(item);
             await db.SaveChangesAsync(ct);
             logger.LogInformation("Created Book {Id}", item.Id);
@@ -50,10 +51,12 @@ namespace Library.Catalog.Api.Services
             item.Title = r.Title.Trim();
             item.Author = r.Author.Trim();
             item.Isbn = r.Isbn;
+            if (r.Genre is not null)
+                item.Genre = string.IsNullOrWhiteSpace(r.Genre) ? null : r.Genre.Trim();
             await db.SaveChangesAsync(ct);
             return Map(item);
         }
-        private static BookResponse Map(Book x) => new(x.Id, x.Title, x.Author, x.Isbn, x.CreatedAtUtc);
+        private static BookResponse Map(Book x) => new(x.Id, x.Title, x.Author, x.Isbn, x.CreatedAtUtc, x.Genre);
     }
 }
 

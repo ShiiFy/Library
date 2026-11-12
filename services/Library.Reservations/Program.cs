@@ -57,6 +57,12 @@ reservations.MapGet("/books/{bookId:guid}/queue", async (Guid bookId, Reservatio
     TypedResults.Ok(await db.Active(clock.GetUtcNow().UtcDateTime).Where(item => item.BookId == bookId)
         .OrderBy(item => item.QueueNumber).ToListAsync(ct))).RequireAuthorization("Staff");
 
+reservations.MapGet("/active", async (ReservationsDb db, TimeProvider clock, CancellationToken ct) =>
+    TypedResults.Ok(await db.Active(clock.GetUtcNow().UtcDateTime)
+        .OrderBy(item => item.QueueNumber).ToListAsync(ct)))
+    .RequireAuthorization("Staff")
+    .WithSummary("List active reservations across readers");
+
 reservations.MapPost("/{id:guid}/cancel", async (Guid id, ClaimsPrincipal user, ReservationsDb db,
     ReservationQueue queue, InventoryClient inventory, TimeProvider clock, CancellationToken ct) =>
 {

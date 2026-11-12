@@ -7,5 +7,6 @@ namespace Library.Recommendations.Api.Models.DbModels
             get; set;
         }
         public string PreferredAuthor { get; set; } = "";
+        public Guid? LastSelectedBookId { get; set; }
     }
 }

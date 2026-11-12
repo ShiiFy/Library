@@ -61,7 +61,7 @@ export const stages = [
             const { call, tag, staff, reader } = context;
             const isbn = `9${Array.from(crypto.getRandomValues(new Uint8Array(12)), value => value % 10).join("")}`;
             const book = await call("catalog", "/api/books", {
-                token: staff, expected: 201, body: { title: "Письма из старого сада", author: "Вера Ланская", isbn },
+                token: staff, expected: 201, body: { title: "Обломов", author: "Иван Гончаров", isbn, genre: "Реализм" },
             });
             const copy = await call("inventory", "/api/copies", {
                 token: staff, expected: 201, body: { bookId: book.id, inventoryNumber: `QA-${tag}-A` },

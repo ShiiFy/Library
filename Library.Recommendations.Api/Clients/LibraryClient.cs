@@ -19,6 +19,15 @@ namespace Library.Recommendations.Api.Clients
             if (!r.IsSuccessStatusCode)
                 throw new ApiException(503, "Readers недоступен.");
         }
+        public async Task VerifyBookAsync(Guid id, CancellationToken ct)
+        {
+            using var response = await factory.CreateClient("Catalog").GetAsync($"api/books/{id}", ct);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+                throw new ApiException(404, "Книга не найдена.");
+            if (!response.IsSuccessStatusCode)
+                throw new ApiException(503, "Каталог недоступен.");
+        }
+
         public async Task<List<T>> AllAsync<T>(string name, string route, CancellationToken ct)
         {
             var items = new List<T>();
@@ -37,7 +46,7 @@ namespace Library.Recommendations.Api.Clients
             throw new ApiException(503, "Превышен лимит 10000 записей; требуется индекс рекомендаций.");
         }
         public record Page<T>(List<T> Items, int TotalCount);
-        public record Book(Guid Id, string Title, string Author);
+        public record Book(Guid Id, string Title, string Author, string? Genre);
         public record Review(Guid BookId, Guid ReaderId, int Rating);
     }
 }
