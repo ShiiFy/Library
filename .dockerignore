@@ -1,10 +1,12 @@
 .git
 .env
+**/.env
+**/.env.*
 .run/
 **/bin/
 **/obj/
 **/data/
-integration.settings.json
+**/integration.settings.json
 *.md
 docs/
 scripts/

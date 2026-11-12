@@ -1,12 +1,14 @@
 ﻿param(
     [ValidatePattern('^[a-z0-9][a-z0-9_-]*$')][string]$ProjectName = 'library',
-    [ValidateRange(1,65535)][int]$Port = 5173
+    [ValidateRange(1,65535)][int]$Port = 5173,
+    [ValidatePattern('^[a-z0-9][a-z0-9_-]*$')][string]$KubernetesContext
 )
 
 $ErrorActionPreference = 'Stop'
 $panel = "http://127.0.0.1:$Port"
 $setupDevice = 'Подготовка демонстрационной библиотеки'
 $sessions = @{}
+$kube = @('--context', $KubernetesContext, '-n', 'library')
 Add-Type -AssemblyName System.Net.Http
 $handler = [System.Net.Http.HttpClientHandler]::new()
 $handler.UseProxy = $false
@@ -81,7 +83,11 @@ function Open-DemoSession($Account) {
     $user = Invoke-LibraryApi auth '/api/auth/me' -Token $access
     if ($user.role -eq 'reader' -and $Account.role -eq 'admin') {
         Invoke-LibraryApi auth '/api/auth/logout' POST -Token $access | Out-Null
-        docker compose -p $ProjectName exec -T auth dotnet Library.Auth.Api.dll --promote-user $Account.email | Out-Null
+        if ($KubernetesContext) {
+            kubectl @kube exec deployment/auth -- dotnet Library.Auth.Api.dll --promote-user $Account.email | Out-Null
+        } else {
+            docker compose -p $ProjectName exec -T auth dotnet Library.Auth.Api.dll --promote-user $Account.email | Out-Null
+        }
         if ($LASTEXITCODE -ne 0) { throw 'Не удалось назначить роль администратора.' }
         $access = (Invoke-LibraryApi auth '/api/auth/login' POST $body).accessToken
         $user = Invoke-LibraryApi auth '/api/auth/me' -Token $access
@@ -96,21 +102,29 @@ function Open-DemoSession($Account) {
 
 Push-Location $PSScriptRoot
 try {
-    # Seed only the Compose-managed databases, including on a machine with external database settings.
+    # Seed only databases hosted by the local stack.
     foreach ($service in 'auth','readers','catalog','inventory','reviews') {
-        $container = docker compose -p $ProjectName ps -q $service
-        if ($LASTEXITCODE -ne 0 -or -not $container) { throw "Запустите сервис $service перед подготовкой демонстрационных данных." }
-        $environmentJson = docker inspect --format '{{json .Config.Env}}' $container
-        if ($LASTEXITCODE -ne 0) { throw "Не удалось проверить настройки сервиса $service." }
-        $environment = $environmentJson | ConvertFrom-Json
+        if ($KubernetesContext) {
+            $environment = kubectl @kube exec "deployment/$service" -- printenv
+            if ($LASTEXITCODE -ne 0) { throw "Не удалось проверить настройки сервиса $service." }
+        } else {
+            $container = docker compose -p $ProjectName ps -q $service
+            if ($LASTEXITCODE -ne 0 -or -not $container) { throw "Запустите сервис $service перед подготовкой демонстрационных данных." }
+            $environmentJson = docker inspect --format '{{json .Config.Env}}' $container
+            if ($LASTEXITCODE -ne 0) { throw "Не удалось проверить настройки сервиса $service." }
+            $environment = $environmentJson | ConvertFrom-Json
+        }
         if (-not ($environment -match '^ConnectionStrings__\w+Db=Host=postgres;Database=\w+;')) {
-            throw "Для $service используется внешняя база. Демонстрационные данные рассчитаны на локальный PostgreSQL Compose."
+            throw "Для $service используется внешняя база. Демонстрационные данные рассчитаны на локальный PostgreSQL."
         }
     }
-    $directory = Join-Path $PSScriptRoot ".run/demo/$ProjectName"
+    $directory = if ($KubernetesContext) { Join-Path $PSScriptRoot ".run/kubernetes/$KubernetesContext/demo" }
+        else { Join-Path $PSScriptRoot ".run/demo/$ProjectName" }
     New-Item -Path $directory -ItemType Directory -Force | Out-Null
-    docker compose -p $ProjectName up -d --no-build --no-deps frontend
-    if ($LASTEXITCODE -ne 0) { throw 'Не удалось запустить фронтенд.' }
+    if (-not $KubernetesContext) {
+        docker compose -p $ProjectName up -d --no-build --no-deps frontend
+        if ($LASTEXITCODE -ne 0) { throw 'Не удалось запустить фронтенд.' }
+    }
     foreach ($service in 'auth','readers','catalog','inventory','reviews','loans') { Wait-LibraryApi $service }
 
     $accountsFile = Join-Path $directory 'accounts.json'
@@ -194,13 +208,15 @@ location = /backend/auth/api/auth/demo/__PROFILE__ {
     if ($request_method != POST) { return 405; }
     if ($local_demo_host = 0) { return 403; }
     if ($http_x_library_demo != "local") { return 403; }
-    resolver 127.0.0.11 valid=5s ipv6=off;
-    set $demo_auth auth:8080;
     proxy_set_header Content-Type application/json;
     proxy_set_body '__BODY__';
-    proxy_pass http://$demo_auth/api/auth/login;
+    __AUTH_PROXY__
 }
 '@
+    $authProxy = if ($KubernetesContext) { 'proxy_pass http://auth:8080/api/auth/login;' } else {
+        'resolver 127.0.0.11 valid=5s ipv6=off; set $demo_auth auth:8080; proxy_pass http://$demo_auth/api/auth/login;'
+    }
+    $route = $route.Replace('__AUTH_PROXY__', $authProxy)
     foreach ($profile in $demo.profiles) {
         $payload = @{ email = $profile.email; password = $profile.password; device = 'Library' } |
             ConvertTo-Json -Compress
@@ -209,11 +225,18 @@ location = /backend/auth/api/auth/demo/__PROFILE__ {
     $publicProfiles = @($demo.profiles | Select-Object key,name,role)
     [IO.File]::WriteAllText((Join-Path $directory 'profiles.json'), (ConvertTo-Json -InputObject $publicProfiles))
     [IO.File]::WriteAllText((Join-Path $directory 'routes.conf'), $routes)
-    docker compose -p $ProjectName exec -T frontend nginx -t
-    if ($LASTEXITCODE -ne 0) { throw 'Проверка настроек Nginx завершилась ошибкой.' }
-    docker compose -p $ProjectName exec -T frontend nginx -s reload
-    if ($LASTEXITCODE -ne 0) { throw 'Не удалось обновить настройки Nginx.' }
-    Write-Host "Демонстрационная библиотека готова. Откройте $panel/."
+    if ($KubernetesContext) {
+        $secretManifest = kubectl @kube create secret generic library-demo "--from-file=$directory/routes.conf" "--from-file=$directory/profiles.json" --dry-run=client -o json
+        if ($LASTEXITCODE -ne 0) { throw 'Не удалось подготовить Secret демопрофилей.' }
+        $secretManifest | kubectl @kube apply --server-side -f -
+        if ($LASTEXITCODE -ne 0) { throw 'Не удалось обновить Secret демопрофилей.' }
+    } else {
+        docker compose -p $ProjectName exec -T frontend nginx -t
+        if ($LASTEXITCODE -ne 0) { throw 'Проверка настроек Nginx завершилась ошибкой.' }
+        docker compose -p $ProjectName exec -T frontend nginx -s reload
+        if ($LASTEXITCODE -ne 0) { throw 'Не удалось обновить настройки Nginx.' }
+        Write-Host "Демонстрационная библиотека готова. Откройте $panel/."
+    }
 }
 finally {
     foreach ($session in $sessions.Values) {

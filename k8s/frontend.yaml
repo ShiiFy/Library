@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: nginx
+          image: library-frontend:lab3
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              resolver=$(awk '/^nameserver / { print $2; exit }' /etc/resolv.conf)
+              dns_suffix=$(awk '/^search / { print $2; exit }' /etc/resolv.conf)
+              test -n "$resolver"
+              test -n "$dns_suffix"
+              sed -i -e "s/127\.0\.0\.11/$resolver/g" \
+                -e 's/\$api_host:8080/$api_host.'"$dns_suffix"':8080/' /etc/nginx/conf.d/default.conf
+              exec /docker-entrypoint.sh nginx -g 'daemon off;'
+          ports:
+            - name: http
+              containerPort: 80
+          volumeMounts:
+            - name: demo
+              mountPath: /etc/nginx/library-demo
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+      volumes:
+        - name: demo
+          secret:
+            secretName: library-demo
+            optional: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+spec:
+  selector:
+    app: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
