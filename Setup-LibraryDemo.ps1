@@ -13,7 +13,8 @@ Add-Type -AssemblyName System.Net.Http
 $handler = [System.Net.Http.HttpClientHandler]::new()
 $handler.UseProxy = $false
 $client = [System.Net.Http.HttpClient]::new($handler)
-$client.Timeout = [TimeSpan]::FromSeconds(8)
+$requestTimeoutSeconds = if ($KubernetesContext) { 30 } else { 8 }
+$client.Timeout = [TimeSpan]::FromSeconds($requestTimeoutSeconds)
 
 function Invoke-LibraryApi($Service, $Path, $Method = 'GET', $Body = $null, $Token = $null, [switch]$AllowFailure) {
     $request = [System.Net.Http.HttpRequestMessage]::new(
@@ -26,7 +27,12 @@ function Invoke-LibraryApi($Service, $Path, $Method = 'GET', $Body = $null, $Tok
             $json = $Body | ConvertTo-Json -Compress -Depth 5
             $request.Content = [System.Net.Http.StringContent]::new($json, [Text.Encoding]::UTF8, 'application/json')
         }
-        $response = $client.SendAsync($request).GetAwaiter().GetResult()
+        try {
+            $response = $client.SendAsync($request).GetAwaiter().GetResult()
+        }
+        catch [System.Threading.Tasks.TaskCanceledException] {
+            throw [TimeoutException]::new("$Method $Service$Path не ответил за $requestTimeoutSeconds сек.", $_.Exception)
+        }
         try {
             $status = [int]$response.StatusCode
             $content = if ($response.Content) { $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() }
@@ -52,7 +58,7 @@ function Wait-LibraryApi($Service) {
             if ((Invoke-LibraryApi $Service '/ready' -AllowFailure).StatusCode -eq 200) { return }
         }
         catch [System.Net.Http.HttpRequestException] {}
-        catch [System.Threading.Tasks.TaskCanceledException] {}
+        catch [TimeoutException] {}
         Start-Sleep -Milliseconds 500
     } while ([DateTime]::UtcNow -lt $deadline)
     throw "Сервис $Service ещё не готов."
