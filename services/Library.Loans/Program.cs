@@ -50,6 +50,8 @@ loans.MapPost("/", async (IssueForm form, LoansDb db, ServiceClient client, Inve
     };
     await inventory.Change(form.CopyId, loan.Id, "checkout", ct, loan.ReservationId);
     db.Loans.Add(loan);
+    db.Notify(loan.ReaderId, NotificationKind.LoanIssued,
+        $"Вам выдана книга. Срок возврата — {loan.DueAt:dd.MM.yyyy HH:mm} UTC.", now);
     if (checkout.ReservationId is Guid collected)
     {
         loan.CollectionMessageId = db.Send("Reservations", "/internal/reservations/collected",

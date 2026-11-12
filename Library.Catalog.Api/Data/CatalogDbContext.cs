@@ -13,6 +13,7 @@ namespace Library.Catalog.Api.Data
             e.Property(x => x.Title).HasMaxLength(300);
             e.Property(x => x.Author).HasMaxLength(200);
             e.Property(x => x.Isbn).HasMaxLength(13);
+            e.Property(x => x.Genre).HasMaxLength(80);
         }
     }
 }

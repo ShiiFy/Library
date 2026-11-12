@@ -36,6 +36,10 @@ namespace Library.Catalog.Api.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Genre")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
                     b.Property<string>("Isbn")
                         .IsRequired()
                         .HasMaxLength(13)

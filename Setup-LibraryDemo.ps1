@@ -4,14 +4,46 @@
 )
 
 $ErrorActionPreference = 'Stop'
-$PSNativeCommandUseErrorActionPreference = $true
 $panel = "http://127.0.0.1:$Port"
 $setupDevice = 'Подготовка демонстрационной библиотеки'
 $sessions = @{}
+Add-Type -AssemblyName System.Net.Http
+$handler = [System.Net.Http.HttpClientHandler]::new()
+$handler.UseProxy = $false
+$client = [System.Net.Http.HttpClient]::new($handler)
+$client.Timeout = [TimeSpan]::FromSeconds(8)
 
 Add-Type -AssemblyName System.Net.Http
 
 function Invoke-LibraryApi($Service, $Path, $Method = 'GET', $Body = $null, $Token = $null, [switch]$AllowFailure) {
+    $request = [System.Net.Http.HttpRequestMessage]::new(
+        [System.Net.Http.HttpMethod]::new($Method), "$panel/backend/$Service$Path")
+    try {
+        if ($Token) {
+            $request.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $Token)
+        }
+        if ($null -ne $Body) {
+            $json = $Body | ConvertTo-Json -Compress -Depth 5
+            $request.Content = [System.Net.Http.StringContent]::new($json, [Text.Encoding]::UTF8, 'application/json')
+        }
+        $response = $client.SendAsync($request).GetAwaiter().GetResult()
+        try {
+            $status = [int]$response.StatusCode
+            $content = if ($response.Content) { $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() }
+            if ($AllowFailure) { return @{ StatusCode = $status; Content = $content } }
+            if (-not $response.IsSuccessStatusCode) { throw "$Method $Service$Path вернул HTTP $status." }
+            if ($content -and $response.Content.Headers.ContentType.MediaType -match 'json') {
+                $content | ConvertFrom-Json
+            }
+        }
+        finally {
+            $response.Dispose()
+        }
+    }
+    finally {
+        $request.Dispose()
+    }
+}
     $handler = New-Object System.Net.Http.HttpClientHandler
     $handler.UseProxy = $false
     $client = New-Object System.Net.Http.HttpClient($handler)
@@ -90,6 +122,7 @@ function Open-DemoSession($Account) {
     if ($user.role -eq 'reader' -and $Account.role -eq 'admin') {
         Invoke-LibraryApi auth '/api/auth/logout' POST -Token $access | Out-Null
         docker compose -p $ProjectName exec -T auth dotnet Library.Auth.Api.dll --promote-user $Account.email | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Не удалось назначить роль администратора.' }
         $access = (Invoke-LibraryApi auth '/api/auth/login' POST $body).accessToken
         $user = Invoke-LibraryApi auth '/api/auth/me' -Token $access
     }
@@ -106,8 +139,10 @@ try {
     # Seed only the Compose-managed databases, including on a machine with external database settings.
     foreach ($service in 'auth','readers','catalog','inventory','reviews') {
         $container = docker compose -p $ProjectName ps -q $service
-        if (-not $container) { throw "Запустите сервис $service перед подготовкой демонстрационных данных." }
-        $environment = docker inspect --format '{{json .Config.Env}}' $container | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or -not $container) { throw "Запустите сервис $service перед подготовкой демонстрационных данных." }
+        $environmentJson = docker inspect --format '{{json .Config.Env}}' $container
+        if ($LASTEXITCODE -ne 0) { throw "Не удалось проверить настройки сервиса $service." }
+        $environment = $environmentJson | ConvertFrom-Json
         if (-not ($environment -match '^ConnectionStrings__\w+Db=Host=postgres;Database=\w+;')) {
             throw "Для $service используется внешняя база. Демонстрационные данные рассчитаны на локальный PostgreSQL Compose."
         }
@@ -115,6 +150,7 @@ try {
     $directory = Join-Path $PSScriptRoot ".run/demo/$ProjectName"
     New-Item -Path $directory -ItemType Directory -Force | Out-Null
     docker compose -p $ProjectName up -d --no-build --no-deps frontend
+    if ($LASTEXITCODE -ne 0) { throw 'Не удалось запустить фронтенд.' }
     foreach ($service in 'auth','readers','catalog','inventory','reviews','loans') { Wait-LibraryApi $service }
 
     $accountsFile = Join-Path $directory 'accounts.json'
@@ -128,12 +164,23 @@ try {
             @{ key = 'alexey'; name = 'Алексей Орлов'; role = 'reader' }
             @{ key = 'elena'; name = 'Елена Морозова'; role = 'reader' }
         )
+        $random = [Security.Cryptography.RandomNumberGenerator]::Create()
+        try {
+            foreach ($profile in $profiles) {
+                $profile.email = "library-$tag-$($profile.key)@example.test"
+                $passwordBytes = [byte[]]::new(32)
+                $random.GetBytes($passwordBytes)
+                $profile.password = [BitConverter]::ToString($passwordBytes).Replace('-', '')
+            }
+        }
+        finally {
+            $random.Dispose()
         foreach ($profile in $profiles) {
             $profile.email = "library-$tag-$($profile.key)@example.test"
             $profile.password = (New-DemoPassword)
         }
         $demo = @{ profiles = $profiles; loanId = [Guid]::NewGuid() }
-        $demo | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $accountsFile -Encoding utf8
+        [IO.File]::WriteAllText($accountsFile, (ConvertTo-Json -InputObject $demo -Depth 5))
     }
     foreach ($profile in $demo.profiles) { $sessions[$profile.key] = Open-DemoSession $profile }
 
@@ -149,7 +196,12 @@ try {
         }
         if (-not $book) {
             $book = Invoke-LibraryApi catalog '/api/books' POST @{
-                title = $edition.title; author = $edition.author; isbn = $edition.isbn
+                title = $edition.title; author = $edition.author; isbn = $edition.isbn; genre = $edition.genre
+            } $sessions.irina.token
+        }
+        elseif ($edition.genre -and -not $book.genre) {
+            $book = Invoke-LibraryApi catalog "/api/books/$($book.id)" PUT @{
+                title = $book.title; author = $book.author; isbn = $book.isbn; genre = $edition.genre
             } $sessions.irina.token
         }
         $editionCopies = @(Read-LibraryList inventory "/api/copies?bookId=$($book.id)")
@@ -216,6 +268,13 @@ location = /backend/auth/api/auth/demo/__PROFILE__ {
             ConvertTo-Json -Compress
         $routes += "`n" + $route.Replace('__PROFILE__', $profile.key).Replace('__BODY__', $payload)
     }
+    $publicProfiles = @($demo.profiles | Select-Object key,name,role)
+    [IO.File]::WriteAllText((Join-Path $directory 'profiles.json'), (ConvertTo-Json -InputObject $publicProfiles))
+    [IO.File]::WriteAllText((Join-Path $directory 'routes.conf'), $routes)
+    docker compose -p $ProjectName exec -T frontend nginx -t
+    if ($LASTEXITCODE -ne 0) { throw 'Проверка настроек Nginx завершилась ошибкой.' }
+    docker compose -p $ProjectName exec -T frontend nginx -s reload
+    if ($LASTEXITCODE -ne 0) { throw 'Не удалось обновить настройки Nginx.' }
     $profileJson = ConvertTo-Json -InputObject @($demo.profiles | Select-Object key,name,role)
     [IO.File]::WriteAllText((Join-Path $directory 'profiles.json'), $profileJson, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $directory 'routes.conf'), $routes, (New-Object Text.UTF8Encoding($false)))
@@ -231,6 +290,7 @@ finally {
         catch [System.Net.Http.HttpRequestException] {}
         catch [System.Threading.Tasks.TaskCanceledException] {}
     }
+    $client.Dispose()
     Pop-Location
 }
 

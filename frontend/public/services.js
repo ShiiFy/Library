@@ -38,7 +38,9 @@ export const services = [
     { key: "catalog", name: "Catalog", port: 7260, description: "Каталог книг и изданий", icon: "book", group: "catalog", operations: [
         read("Список книг", "/api/books?pageSize=10", "public"),
         read("Карточка книги", "/api/books/{bookId}", "public", [bookId]),
-        action("add-book", write("Добавить издание", "/api/books", "staff", [edition], (_, chosen) => bookDetails(chosen.edition))),
+        action("add-book", write("Добавить издание", "/api/books", "staff", [edition], (_, { edition }) => ({
+            ...bookDetails(edition), genre: edition.genre,
+        }))),
     ] },
     { key: "inventory", name: "Inventory", port: 7262, description: "Экземпляры и их состояние", icon: "box", group: "catalog", operations: [
         read("Список экземпляров", "/api/copies?pageSize=10", "public"),
