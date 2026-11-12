@@ -2,7 +2,7 @@
 export function createSession(rawApi, onChange) {
     const key = "library-auth-session";
     const known = new Map();
-    let pending = null;
+    const pending = new Map();
     function read() {
         try {
             const selected = JSON.parse(sessionStorage.getItem(key));
@@ -50,7 +50,9 @@ export function createSession(rawApi, onChange) {
             method: "POST", body: { refreshToken: session.refreshToken }, quiet: true,
         });
         // A logout or a new login during the request must win over this response.
-        if (read()?.refreshToken !== session.refreshToken) return read()?.accessToken || token;
+        const current = read();
+        if (current?.sessionId !== session.sessionId) return token;
+        if (current.refreshToken !== session.refreshToken) return current.accessToken;
         if (result.ok) { save(result.data); return result.data.accessToken; }
         if (result.status === 401) clear();
         // Network/server failures do not erase a valid refresh session.
@@ -62,8 +64,11 @@ export function createSession(rawApi, onChange) {
             const sessionId = read()?.sessionId || "unknown";
             return navigator.locks.request(`${key}-${sessionId}`, () => exchange(token, force));
         }
-        if (!pending) pending = exchange(token, force).finally(() => { pending = null; });
-        return pending;
+        const sessionId = known.get(token);
+        if (!pending.has(sessionId)) {
+            pending.set(sessionId, exchange(token, force).finally(() => pending.delete(sessionId)));
+        }
+        return pending.get(sessionId);
     }
     return { read, save, clear, resolve };
 }

@@ -41,7 +41,9 @@ x-postgres-ready: &postgres-ready
     condition: service_healthy
 services:
   frontend:
-    image: nginx:alpine
+    image: library-frontend:lab3
+    build:
+      context: ./frontend
     ports:
       - "127.0.0.1:5173:80"
     volumes:
@@ -61,11 +63,10 @@ services:
       timeout: 3s
       retries: 30
   readers:
+    image: library-readers:lab3
     build:
       context: .
-      args:
-        PROJECT_PATH: Library.Readers.Api/Library.Readers.Api.csproj
-        ASSEMBLY: Library.Readers.Api.dll
+      dockerfile: Library.Readers.Api/Dockerfile
     ports:
       - "127.0.0.1:7257:8080"
     environment:
@@ -73,11 +74,10 @@ services:
       ConnectionStrings__ReadersDb: "${READERS_DB_CONNECTION:-Host=postgres;Database=readers_db;Username=library;Password=${LIBRARY_DB_PASSWORD}}"
     depends_on: *postgres-ready
   fines:
+    image: library-fines:lab3
     build:
       context: .
-      args:
-        PROJECT_PATH: Library.Fines.Api/Library.Fines.Api.csproj
-        ASSEMBLY: Library.Fines.Api.dll
+      dockerfile: Library.Fines.Api/Dockerfile
     ports:
       - "127.0.0.1:7258:8080"
     environment:
@@ -85,11 +85,10 @@ services:
       ConnectionStrings__FinesDb: "${FINES_DB_CONNECTION:-Host=postgres;Database=fines_db;Username=library;Password=${LIBRARY_DB_PASSWORD}}"
     depends_on: *postgres-ready
   payments:
+    image: library-payments:lab3
     build:
       context: .
-      args:
-        PROJECT_PATH: Library.Payments.Api/Library.Payments.Api.csproj
-        ASSEMBLY: Library.Payments.Api.dll
+      dockerfile: Library.Payments.Api/Dockerfile
     ports:
       - "127.0.0.1:7259:8080"
     environment:
@@ -97,11 +96,10 @@ services:
       ConnectionStrings__PaymentsDb: "${PAYMENTS_DB_CONNECTION:-Host=postgres;Database=payments_db;Username=library;Password=${LIBRARY_DB_PASSWORD}}"
     depends_on: *postgres-ready
   catalog:
+    image: library-catalog:lab3
     build:
       context: .
-      args:
-        PROJECT_PATH: Library.Catalog.Api/Library.Catalog.Api.csproj
-        ASSEMBLY: Library.Catalog.Api.dll
+      dockerfile: Library.Catalog.Api/Dockerfile
     ports:
       - "127.0.0.1:7260:8080"
     environment:
@@ -109,11 +107,10 @@ services:
       ConnectionStrings__CatalogDb: "${CATALOG_DB_CONNECTION:-Host=postgres;Database=catalog_db;Username=library;Password=${LIBRARY_DB_PASSWORD}}"
     depends_on: *postgres-ready
   reviews:
+    image: library-reviews:lab3
     build:
       context: .
-      args:
-        PROJECT_PATH: Library.Reviews.Api/Library.Reviews.Api.csproj
-        ASSEMBLY: Library.Reviews.Api.dll
+      dockerfile: Library.Reviews.Api/Dockerfile
     ports:
       - "127.0.0.1:7261:8080"
     environment:
@@ -121,11 +118,10 @@ services:
       ConnectionStrings__ReviewsDb: "${REVIEWS_DB_CONNECTION:-Host=postgres;Database=reviews_db;Username=library;Password=${LIBRARY_DB_PASSWORD}}"
     depends_on: *postgres-ready
   inventory:
+    image: library-inventory:lab3
     build:
       context: .
-      args:
-        PROJECT_PATH: Library.Inventory.Api/Library.Inventory.Api.csproj
-        ASSEMBLY: Library.Inventory.Api.dll
+      dockerfile: Library.Inventory.Api/Dockerfile
     ports:
       - "127.0.0.1:7262:8080"
     environment:
@@ -133,11 +129,10 @@ services:
       ConnectionStrings__InventoryDb: "${INVENTORY_DB_CONNECTION:-Host=postgres;Database=inventory_db;Username=library;Password=${LIBRARY_DB_PASSWORD}}"
     depends_on: *postgres-ready
   donations:
+    image: library-donations:lab3
     build:
       context: .
-      args:
-        PROJECT_PATH: Library.Donations.Api/Library.Donations.Api.csproj
-        ASSEMBLY: Library.Donations.Api.dll
+      dockerfile: Library.Donations.Api/Dockerfile
     ports:
       - "127.0.0.1:7263:8080"
     environment:
@@ -145,11 +140,10 @@ services:
       ConnectionStrings__DonationsDb: "${DONATIONS_DB_CONNECTION:-Host=postgres;Database=donations_db;Username=library;Password=${LIBRARY_DB_PASSWORD}}"
     depends_on: *postgres-ready
   recommendations:
+    image: library-recommendations:lab3
     build:
       context: .
-      args:
-        PROJECT_PATH: Library.Recommendations.Api/Library.Recommendations.Api.csproj
-        ASSEMBLY: Library.Recommendations.Api.dll
+      dockerfile: Library.Recommendations.Api/Dockerfile
     ports:
       - "127.0.0.1:7264:8080"
     environment:
@@ -157,11 +151,10 @@ services:
       ConnectionStrings__RecommendationsDb: "${RECOMMENDATIONS_DB_CONNECTION:-Host=postgres;Database=recommendations_db;Username=library;Password=${LIBRARY_DB_PASSWORD}}"
     depends_on: *postgres-ready
   logging:
+    image: library-logging:lab3
     build:
       context: .
-      args:
-        PROJECT_PATH: Library.Logging.Api/Library.Logging.Api.csproj
-        ASSEMBLY: Library.Logging.Api.dll
+      dockerfile: Library.Logging.Api/Dockerfile
     ports:
       - "127.0.0.1:7265:8080"
     environment:
@@ -169,11 +162,10 @@ services:
       ConnectionStrings__LoggingDb: "${LOGGING_DB_CONNECTION:-Host=postgres;Database=logging_db;Username=library;Password=${LIBRARY_DB_PASSWORD}}"
     depends_on: *postgres-ready
   auth:
+    image: library-auth:lab3
     build:
       context: .
-      args:
-        PROJECT_PATH: Library.Auth.Api/Library.Auth.Api.csproj
-        ASSEMBLY: Library.Auth.Api.dll
+      dockerfile: Library.Auth.Api/Dockerfile
     ports:
       - "127.0.0.1:7266:8080"
     environment:
@@ -181,11 +173,10 @@ services:
       ConnectionStrings__AuthDb: "${AUTH_DB_CONNECTION:-Host=postgres;Database=auth_db;Username=library;Password=${LIBRARY_DB_PASSWORD}}"
     depends_on: *postgres-ready
   loans:
+    image: library-loans:lab3
     build:
       context: .
-      args:
-        PROJECT_PATH: services/Library.Loans/Library.Loans.csproj
-        ASSEMBLY: Library.Loans.dll
+      dockerfile: services/Library.Loans/Dockerfile
     ports:
       - "127.0.0.1:7267:8080"
     environment:
@@ -193,11 +184,10 @@ services:
     volumes:
       - loans-data:/data
   reservations:
+    image: library-reservations:lab3
     build:
       context: .
-      args:
-        PROJECT_PATH: services/Library.Reservations/Library.Reservations.csproj
-        ASSEMBLY: Library.Reservations.dll
+      dockerfile: services/Library.Reservations/Dockerfile
     ports:
       - "127.0.0.1:7268:8080"
     environment:
@@ -205,11 +195,10 @@ services:
     volumes:
       - reservations-data:/data
   notifications:
+    image: library-notifications:lab3
     build:
       context: .
-      args:
-        PROJECT_PATH: services/Library.Notifications/Library.Notifications.csproj
-        ASSEMBLY: Library.Notifications.dll
+      dockerfile: services/Library.Notifications/Dockerfile
     ports:
       - "127.0.0.1:7269:8080"
     environment:

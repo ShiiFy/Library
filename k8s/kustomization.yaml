@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: library
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - postgres.yaml
+  - frontend.yaml
+  - backend/auth.yaml
+  - backend/readers.yaml
+  - backend/catalog.yaml
+  - backend/inventory.yaml
+  - backend/reviews.yaml
+  - backend/reservations.yaml
+  - backend/loans.yaml
+  - backend/notifications.yaml
+  - backend/fines.yaml
+  - backend/payments.yaml
+  - backend/donations.yaml
+  - backend/recommendations.yaml
+  - backend/logging.yaml
+patches:
+  - path: backend-settings.yaml
+    target:
+      kind: Deployment
+      labelSelector: app.kubernetes.io/component=backend

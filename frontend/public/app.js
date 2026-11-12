@@ -851,11 +851,3 @@ if (savedToken) {
 renderAuth();
 renderScenario();
 setView();
-
-
-
-
-
-
-
-

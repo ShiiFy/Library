@@ -614,5 +614,3 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
         }
     };
 }
-
-

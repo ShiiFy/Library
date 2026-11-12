@@ -51,7 +51,8 @@ namespace Library.Logging.Api.Services
             if (requestId != null)
                 q = q.Where(x => x.RequestId == requestId);
             if (activity == "reservations")
-                q = q.Where(x => x.Service == "reservations" && x.Message.StartsWith("POST /api/reservations/"));
+                q = q.Where(x => x.Service == "reservations" &&
+                    (x.Message.StartsWith("POST /api/reservations/") || x.Message.StartsWith("POST /api/reservations ")));
             else if (activity == "changes")
                 q = q.Where(x => x.Message.StartsWith("POST ") || x.Message.StartsWith("PUT ") || x.Message.StartsWith("PATCH ") || x.Message.StartsWith("DELETE "));
             else if (!string.IsNullOrEmpty(activity))
@@ -63,4 +64,3 @@ namespace Library.Logging.Api.Services
         private static LogResponse Map(LogEntry x) => new(x.Id, x.Service, x.Level, x.Message, x.RequestId, x.CreatedAtUtc);
     }
 }
-

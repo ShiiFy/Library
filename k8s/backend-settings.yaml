@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend-settings
+spec:
+  template:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: api
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: library-config
+          env:
+            - name: Auth__SigningKey
+              valueFrom:
+                secretKeyRef:
+                  name: library-secrets
+                  key: LIBRARY_JWT_KEY
+            - name: Jwt__SigningKey
+              valueFrom:
+                secretKeyRef:
+                  name: library-secrets
+                  key: LIBRARY_JWT_KEY
+            - name: Auth__InternalKey
+              valueFrom:
+                secretKeyRef:
+                  name: library-secrets
+                  key: LIBRARY_INTERNAL_KEY
+            - name: Internal__ProvisioningKey
+              valueFrom:
+                secretKeyRef:
+                  name: library-secrets
+                  key: LIBRARY_INTERNAL_KEY
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 3
+            failureThreshold: 60
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5

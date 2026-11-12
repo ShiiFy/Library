@@ -13,4 +13,3 @@ try {
 finally {
     Pop-Location
 }
-

@@ -7,4 +7,3 @@ namespace Library.Logging.Api.Services.Interface
         Task<LogResponse> CreateAsync(CreateLogRequest r, CancellationToken ct); Task<LogResponse?> GetAsync(Guid id, CancellationToken ct); Task<LogPage> ListAsync(int page, int pageSize, string? service, string? level, string? requestId, string? activity, CancellationToken ct);
     }
 }
-

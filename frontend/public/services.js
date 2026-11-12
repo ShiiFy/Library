@@ -140,4 +140,3 @@ export const serviceByKey = new Map(services.map(service => [service.key, servic
 export const actionById = new Map(services.flatMap(service => service.operations
     .filter(operation => operation.id).map(operation => [operation.id, { service, operation }])));
 export const readiness = read("Проверить готовность", "/ready", "public");
-

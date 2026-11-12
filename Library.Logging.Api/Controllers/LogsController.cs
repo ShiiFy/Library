@@ -16,4 +16,3 @@ namespace Library.Logging.Api.Controllers
         [HttpGet] public async Task<IActionResult> List(CancellationToken ct, int page = 1, int pageSize = 20, string? source = null, string? level = null, string? requestId = null, string? activity = null) => Ok(await service.ListAsync(page, pageSize, source, level, requestId, activity, ct));
     }
 }
-
