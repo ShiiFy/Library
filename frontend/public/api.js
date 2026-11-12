@@ -27,8 +27,10 @@ export function errorMessage(record) {
     return details || record.data?.detail || record.data?.title || record.data?.message || `HTTP ${record.status}`;
 }
 
-export function createApi(onRecord) {
-    return async (service, path, { method = "GET", body, token, signal, quiet = false, expectedStatus, requestHeaders } = {}) => {
+export function createApi(onRecord, resolveToken) {
+    return async function request(service, path, { method = "GET", body, token, signal, quiet = false, expectedStatus, requestHeaders, retried = false } = {}) {
+        const sessionRequest = token && resolveToken && !(service === "auth" && path === "/api/auth/refresh");
+        if (sessionRequest) token = await resolveToken(token);
         const url = endpoint(service, path);
         const start = performance.now();
         const timeout = AbortSignal.timeout(15_000);
@@ -62,6 +64,12 @@ export function createApi(onRecord) {
             if (signal?.aborted) throw signal.reason;
             error = timeout.aborted ? "Истекло время ожидания ответа." : failure instanceof SyntaxError
                 ? "Сервис вернул некорректный JSON." : "Не удалось подключиться к локальному API.";
+        }
+        if (status === 401 && sessionRequest && !retried) {
+            const next = await resolveToken(token, true);
+            if (next && next !== token) return request(service, path, {
+                method, body, token: next, signal, quiet, expectedStatus, requestHeaders, retried: true,
+            });
         }
         const record = {
             service, path, method, status, error, requestId, duration: Math.round(performance.now() - start),

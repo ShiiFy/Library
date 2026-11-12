@@ -1,3 +1,4 @@
+import { notificationText } from "./presentation.js";
 import { errorMessage } from "./api.js";
 import demoCatalog from "./demo-catalog.json" with { type: "json" };
 
@@ -124,7 +125,7 @@ export function createChoiceLoader(api, user, staff, signal) {
                 const copies = await list("inventory", "/api/copies", parent ? { bookId: parent } : undefined, { publicRead: true });
                 return copies.filter(copy => source === "copies" || state(copy) === "available" ||
                     (source === "issuableCopies" && state(copy) === "reserved"))
-                    .map(copy => asOption(copy, label(copy.inventoryNumber, withStatus(copy))));
+                    .map(copy => asOption(copy, label(copy.inventoryNumber.replace(/-ИМПОРТ-[a-f0-9]+$/i, " (ранний импорт)"), withStatus(copy))));
             }
             case "activeLoans":
             case "unfinedLoans": {
@@ -161,7 +162,7 @@ export function createChoiceLoader(api, user, staff, signal) {
             case "unreadNotifications":
                 return (await list("notifications", "/api/notifications", undefined, { paged: false }))
                     .filter(row => !row.readAt)
-                    .map(row => asOption(row, label(row.message?.slice(0, 95) ?? "Уведомление", shortDate(row.createdAt))));
+                    .map(row => asOption(row, label(notificationText(row.message)?.slice(0, 95) ?? "Уведомление", shortDate(row.createdAt))));
             case "pendingDonations":
             case "approvedDonations": {
                 const rows = await list("donations", "/api/donations", { readerId: parent });

@@ -39,7 +39,7 @@ namespace Library.Logging.Api.Services
             var x = await db.Logs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
             return x == null ? null : Map(x);
         }
-        public async Task<LogPage> ListAsync(int page, int pageSize, string? service, string? level, string? requestId, CancellationToken ct)
+        public async Task<LogPage> ListAsync(int page, int pageSize, string? service, string? level, string? requestId, string? activity, CancellationToken ct)
         {
             if (page < 1 || page > 1000000 || pageSize < 1 || pageSize > 100)
                 throw new ApiException(400, "Некорректная страница.");
@@ -50,6 +50,13 @@ namespace Library.Logging.Api.Services
                 q = q.Where(x => x.Level == level);
             if (requestId != null)
                 q = q.Where(x => x.RequestId == requestId);
+            if (activity == "reservations")
+                q = q.Where(x => x.Service == "reservations" &&
+                    (x.Message.StartsWith("POST /api/reservations/") || x.Message.StartsWith("POST /api/reservations ")));
+            else if (activity == "changes")
+                q = q.Where(x => x.Message.StartsWith("POST ") || x.Message.StartsWith("PUT ") || x.Message.StartsWith("PATCH ") || x.Message.StartsWith("DELETE "));
+            else if (!string.IsNullOrEmpty(activity))
+                throw new ApiException(400, "Неизвестный фильтр журнала.");
             var count = await q.CountAsync(ct);
             var items = await q.OrderByDescending(x => x.CreatedAtUtc).ThenBy(x => x.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
             return new(items.Select(Map).ToList(), count, page, pageSize);

@@ -1,3 +1,4 @@
+import { notificationText } from "./presentation.js";
 import { errorMessage } from "./api.js";
 import { createListLoader, shortDate, withStatus } from "./choices.js";
 import { actionById } from "./services.js";
@@ -183,6 +184,7 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
 
     function render(route, user, signal) {
         const profile = user?.profile;
+        const staff = ["admin", "librarian"].includes(profile?.role);
         const list = createListLoader(api, user?.token, signal);
         const publicList = (service, path, query) => list(service, path, query, { publicRead: true });
         const books = () => publicList("catalog", "/api/books");
@@ -458,10 +460,20 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                     actions(action("reserve", { bookId }, "Забронировать", true), action("review", { bookId })));
                 header.append(cover(book), description);
                 body.append(header);
-                showInto(section(body, "Экземпляры"), async () => records(
-                    await publicList("inventory", "/api/copies", { bookId }),
-                    copy => ({ title: copy.inventoryNumber, status: withStatus(copy) }),
-                    "У этого издания пока нет экземпляров."));
+                if (staff) {
+                    showInto(section(body, "Экземпляры"), async () => records(
+                        await publicList("inventory", "/api/copies", { bookId }),
+                        (copy) => ({ title: copy.inventoryNumber.replace(/-ИМПОРТ-[a-f0-9]+$/i, " (ранний импорт)"), status: withStatus(copy) }),
+                        "У этого издания пока нет экземпляров."));
+                } else {
+                    showInto(section(body, "Наличие"), async () => {
+                        const copies = await publicList("inventory", "/api/copies", { bookId });
+                        const available = copies.some(copy => copy.status === "Available");
+                        return el("p", "library-empty", available
+                            ? "Книга доступна в библиотеке."
+                            : "Свободных экземпляров пока нет. Вы можете оставить бронь.");
+                    });
+                }
                 showInto(section(body, "Отзывы читателей"), async () => {
                     const [reviews, rating] = await Promise.all([
                         publicList("reviews", "/api/reviews", { bookId }),
@@ -528,7 +540,7 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
             } else if (route === "/reader/notifications") {
                 showInto(section(container, "Входящие"), async () => records(
                     await list("notifications", "/api/notifications", undefined, { paged: false }),
-                    notification => ({ title: notification.message, detail: shortDate(notification.createdAt),
+                    notification => ({ title: notificationText(notification.message), detail: shortDate(notification.createdAt),
                         status: notification.readAt ? "Прочитано" : "Новое",
                         control: !notification.readAt && action("read-notification", { notificationId: notification.id }) }),
                     "Сообщений пока нет."));

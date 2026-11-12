@@ -69,6 +69,26 @@ function Read-LibraryList($Service, $Path, $Token = $null) {
     }
 }
 
+function Get-LegacyText([string]$Value) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes($Value)
+    foreach ($codePage in 1252, 1251) {
+        [Text.Encoding]::GetEncoding($codePage).GetString($bytes)
+    }
+}
+
+function Repair-CopyNumber($Copy, [string]$Number) {
+    $copyId = [Guid]$Copy.id
+    $oldNumber = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Copy.inventoryNumber))
+    $newNumber = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Number))
+    $sql = "UPDATE copies SET `"InventoryNumber`"=convert_from(decode('$newNumber','base64'),'UTF8') WHERE `"Id`"='$copyId' AND `"InventoryNumber`"=convert_from(decode('$oldNumber','base64'),'UTF8');"
+    if ($KubernetesContext) {
+        $sql | kubectl @kube exec -i deployment/postgres -- psql -X -v ON_ERROR_STOP=1 -U library -d inventory_db | Out-Null
+    } else {
+        $sql | docker compose -p $ProjectName exec -T postgres psql -X -v ON_ERROR_STOP=1 -U library -d inventory_db | Out-Null
+    }
+    if ($LASTEXITCODE -ne 0) { throw 'Не удалось исправить номер демонстрационного экземпляра.' }
+}
+
 function Open-DemoSession($Account) {
     $body = @{ email = $Account.email; password = $Account.password; device = $setupDevice }
     $login = Invoke-LibraryApi auth '/api/auth/login' POST $body -AllowFailure
@@ -156,23 +176,38 @@ try {
     foreach ($profile in $demo.profiles) { $sessions[$profile.key] = Open-DemoSession $profile }
 
     $catalog = Get-Content -LiteralPath 'frontend/public/demo-catalog.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        [Text.Encoding]::RegisterProvider([Text.CodePagesEncodingProvider]::Instance)
+    }
+    $booksByIsbn = @{}
+    foreach ($item in (Read-LibraryList catalog '/api/books')) { $booksByIsbn[$item.isbn] = $item }
     $books = @{}
     $copies = @{}
     foreach ($edition in ($catalog | Where-Object { $_.inventoryNumber })) {
-        $search = [Uri]::EscapeDataString($edition.title)
-        $book = Read-LibraryList catalog "/api/books?search=$search" | Where-Object isbn -eq $edition.isbn | Select-Object -First 1
+        $book = $booksByIsbn[$edition.isbn]
         if (-not $book) {
             $book = Invoke-LibraryApi catalog '/api/books' POST @{
                 title = $edition.title; author = $edition.author; isbn = $edition.isbn; genre = $edition.genre
             } $sessions.irina.token
         }
-        elseif ($edition.genre -and -not $book.genre) {
-            $book = Invoke-LibraryApi catalog "/api/books/$($book.id)" PUT @{
-                title = $book.title; author = $book.author; isbn = $book.isbn; genre = $edition.genre
-            } $sessions.irina.token
+        else {
+            $title = if ((Get-LegacyText $edition.title) -ccontains $book.title) { $edition.title } else { $book.title }
+            $author = if ((Get-LegacyText $edition.author) -ccontains $book.author) { $edition.author } else { $book.author }
+            $genre = if ($book.genre) { $book.genre } else { $edition.genre }
+            if ($title -cne $book.title -or $author -cne $book.author -or $genre -cne $book.genre) {
+                $book = Invoke-LibraryApi catalog "/api/books/$($book.id)" PUT @{
+                    title = $title; author = $author; isbn = $book.isbn; genre = $genre
+                } $sessions.irina.token
+            }
         }
-        $copy = Read-LibraryList inventory "/api/copies?bookId=$($book.id)" |
-            Where-Object inventoryNumber -eq $edition.inventoryNumber | Select-Object -First 1
+        $editionCopies = @(Read-LibraryList inventory "/api/copies?bookId=$($book.id)")
+        $copy = $editionCopies | Where-Object inventoryNumber -ceq $edition.inventoryNumber | Select-Object -First 1
+        $legacyNumbers = @(Get-LegacyText $edition.inventoryNumber)
+        foreach ($legacy in ($editionCopies | Where-Object { $_.inventoryNumber -cin $legacyNumbers })) {
+            $number = if ($copy) { $edition.inventoryNumber + '-ИМПОРТ-' + $legacy.id.Substring(0, 8) } else { $edition.inventoryNumber }
+            Repair-CopyNumber $legacy $number
+            if (-not $copy) { $copy = $legacy }
+        }
         if (-not $copy) {
             $copy = Invoke-LibraryApi inventory '/api/copies' POST @{
                 bookId = $book.id; inventoryNumber = $edition.inventoryNumber
@@ -183,10 +218,20 @@ try {
     }
 
     $borrowedBook = $books['Мастер и Маргарита']
-    Invoke-LibraryApi loans '/api/loans' POST @{
-        id = $demo.loanId; readerId = $sessions.maria.id
-        bookId = $borrowedBook.id; copyId = $copies['Мастер и Маргарита'].id
-    } $sessions.irina.token | Out-Null
+    $existingLoan = Invoke-LibraryApi loans "/api/loans/$($demo.loanId)" -Token $sessions.irina.token -AllowFailure
+    if ($existingLoan.StatusCode -eq 404) {
+        Invoke-LibraryApi loans '/api/loans' POST @{
+            id = $demo.loanId; readerId = $sessions.maria.id
+            bookId = $borrowedBook.id; copyId = $copies['Мастер и Маргарита'].id
+        } $sessions.irina.token | Out-Null
+    } elseif ($existingLoan.StatusCode -eq 200) {
+        $loan = $existingLoan.Content | ConvertFrom-Json
+        if ($loan.readerId -ne $sessions.maria.id -or $loan.bookId -ne $borrowedBook.id) {
+            throw 'Сохранённая демонстрационная выдача относится к другой книге или читателю.'
+        }
+    } else {
+        throw "Не удалось проверить демонстрационную выдачу. HTTP $($existingLoan.StatusCode)."
+    }
 
     $reviewedBook = $books['Вишнёвый сад']
     $review = Read-LibraryList reviews "/api/reviews?bookId=$($reviewedBook.id)" |
