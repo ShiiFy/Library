@@ -4,10 +4,10 @@
 
 ## Запуск
 
-Нужны запущенный Docker Desktop с Linux-контейнерами и PowerShell 7. В корне проекта выполните:
+Нужны запущенный Docker Desktop с Linux-контейнерами и Windows PowerShell 5.1 или PowerShell 7. В корне проекта выполните:
 
 ```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File ./Start-Library.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./Start-Library.ps1
 docker compose ps
 ```
 
@@ -17,17 +17,17 @@ docker compose ps
 
 ```powershell
 docker compose stop
-pwsh -NoProfile -ExecutionPolicy Bypass -File ./Start-Library.ps1 -ProjectName library-integration
-pwsh -NoProfile -ExecutionPolicy Bypass -File ./Test-Integration.ps1 -ProjectName library-integration
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./Start-Library.ps1 -ProjectName library-integration
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./Test-Integration.ps1 -ProjectName library-integration
 docker compose -p library-integration stop
-pwsh -NoProfile -ExecutionPolicy Bypass -File ./Start-Library.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./Start-Library.ps1
 ```
 
 Тест создаёт отдельные учётные записи и записи в базах тестового проекта. Команда `docker compose down` останавливает стек с сохранением именованных томов.
 
 ## Электронная библиотека
 
-После запуска откройте [библиотеку «Лист»](http://127.0.0.1:5173/). Команда `Start-Library.ps1` готовит демонстрационные профили, книги и экземпляры для стандартного локального проекта `library`. Если API уже работают, подготовьте данные командой `pwsh -NoProfile -File ./Setup-LibraryDemo.ps1`.
+После запуска откройте [библиотеку «Лист»](http://127.0.0.1:5173/). Команда `Start-Library.ps1` готовит демонстрационные профили, книги и экземпляры для стандартного локального проекта `library`. Если API уже работают, подготовьте данные командой `powershell.exe -NoProfile -File ./Setup-LibraryDemo.ps1`.
 
 Нажмите **«Войти»** и выберите Ирину Волкову для операций администратора или Марию Соколову, Алексея Орлова либо Елену Морозову для операций читателя. Марии уже выдана книга «Мастер и Маргарита», поэтому её выдачу можно сразу выбрать в форме штрафа. Названия и авторы в каталоге взяты из известных произведений, номера ISBN относятся к демонстрационным данным.
 
@@ -66,8 +66,10 @@ SELECT "Service", "Message", "CreatedAtUtc"
 FROM logs ORDER BY "CreatedAtUtc" DESC LIMIT 20;
 ```
 
-Нажмите `q`, если результат открылся в режиме просмотра с пометкой `(END)`. Команда `\q` возвращает в PowerShell. Сессии входа хранятся в `auth_db.sessions`. Журнал в разделе «Диагностика» доступен до выхода или перезагрузки страницы.
+Нажмите `q`, если результат открылся в режиме просмотра с пометкой `(END)`. Команда `\q` возвращает в PowerShell. Сессии входа хранятся в `auth_db.sessions`. Журнал в разделе «Диагностика» загружается из logging_db, сохраняется после перезагрузки страницы и автоматически обновляется каждые 3 секунды. Предыдущие записи доступны по кнопкам «Новее» и «Старее».
 
 ## Сборка без Docker
 
 При установленном .NET SDK 9 или новее решение можно собрать командой `dotnet build Library.sln`. Для запуска отдельных проектов из IDE задайте общие ключи, адреса зависимостей и строки подключения в локальном `integration.settings.json` или в переменных окружения. Переменная `Database__MigrateOnStartup=true` включает применение миграций, если у пользователя PostgreSQL есть нужные права.
+
+

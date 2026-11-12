@@ -47,7 +47,8 @@ namespace Library.Observability
  var failed=false;
  try{await next(context);}catch{failed=true;throw;}
  finally {
- if(!context.Request.Path.StartsWithSegments("/health")&&!context.Request.Path.StartsWithSegments("/ready")){
+ if(!context.Request.Path.StartsWithSegments("/health")&&!context.Request.Path.StartsWithSegments("/ready")
+    && !(context.Request.Path.Equals("/api/auth/me") && context.Request.Headers.ContainsKey("X-Library-Key"))){
  var status=failed?500:context.Response.StatusCode;
  var route=(context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText??"unmatched";
  var item=new RequestLogEvent(Guid.NewGuid(),service,status>=500?"Error":status>=400?"Warning":"Information",$"{context.Request.Method} {route} -> {status}",context.TraceIdentifier);
@@ -59,4 +60,5 @@ namespace Library.Observability
  }
  }
 }
+
 

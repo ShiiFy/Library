@@ -1,3 +1,4 @@
+using Library.Observability;
 using Library.Integration;
 using Library.Auth.Api.Data;
 using Library.Auth.Api.Services;
@@ -50,7 +51,9 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: new[] { "ready" });
 builder.Logging.AddJsonConsole();
+builder.Services.AddCentralRequestLogging();
 var app = builder.Build();
+app.UseCentralRequestLogging("Library.Auth.Api");
 await app.MigrateLibraryDatabaseAsync<AuthDbContext>();
 var promoteIndex = Array.IndexOf(args, "--promote-user");
 if (promoteIndex >= 0)
@@ -76,6 +79,7 @@ app.MapControllers();
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });
 app.Run();
+
 
 
 

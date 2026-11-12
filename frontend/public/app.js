@@ -1,4 +1,5 @@
 import { createApi, endpoint, errorMessage, printable } from "./api.js";
+import { createSession } from "./session.js";
 import { createChoiceLoader, emptyChoices, withStatus } from "./choices.js";
 import { bookRoute, createLibraryPages, pageNames } from "./pages.js";
 import { runIntegration, stages } from "./scenario.js";
@@ -59,11 +60,17 @@ let lastCheck = null;
 let runState = stages.map(() => ({ state: "pending" }));
 const health = new Map();
 const journal = [];
-const api = createApi(record => {
-    journal.unshift(record);
-    if (journal.length > 150) journal.pop();
-    if (view === "journal") renderJournal();
+let journalPage = 1;
+let journalTotal = 0;
+let journalLoading = false;
+let journalMessage = "";
+let journalLoaded = false;
+const journalPageSize = 50;
+const session = createSession(createApi(() => {}), current => {
+    if (!user) return;
+    if (current?.userId === user.profile.id) user.token = current.accessToken;
 });
+const api = createApi(() => {}, session.resolve);
 const renderLibraryPage = createLibraryPages({ container: $("library-page"), api, el, iconElement, openAccount, openAction });
 
 function el(tag, className, content) {
@@ -164,7 +171,7 @@ function setView({ scroll = true } = {}) {
         renderServices();
         if (!lastCheck) checkAll();
     }
-    if (view === "journal") renderJournal();
+    if (view === "journal") { renderJournal(); loadJournal(); }
     if (scroll) window.scrollTo(0, 0);
 }
 
@@ -195,9 +202,9 @@ function renderResult(container, record) {
         const list = el("ul", "result-list");
         for (const row of rows.slice(0, 5)) {
             const item = el("li");
-            const label = row.title ?? row.fullName ?? row.message ?? row.status ?? row.kind ?? row.id ?? "Запись";
+            const label = row.title ?? row.fullName ?? row.message ?? row.status ?? row.kind ?? "Запись";
             item.append(el("strong", "", label));
-            const metadata = [row.author, row.inventoryNumber, row.id && row.id !== label ? row.id : null].filter(Boolean);
+            const metadata = [row.author].filter(Boolean);
             if (metadata.length) item.append(el("small", "", metadata.join(" · ")));
             list.append(item);
         }
@@ -209,25 +216,87 @@ function renderResult(container, record) {
     container.append(raw);
 }
 
+function journalAction(entry) {
+    const match = /^(POST) \/?api\/reservations(.*?)\s+->\s+(\d+)$/.exec(entry.message);
+    if (!match) return entry.message;
+    const path = match[2].replace(/\/$/, "");
+    const success = Number(match[3]) < 300;
+    if (!path) return success ? "Бронь оформлена" : "Не удалось оформить бронь";
+    if (path.endsWith("/cancel")) return success ? "Бронь отменена" : "Не удалось отменить бронь";
+    if (path.endsWith("/offer")) return success ? "Предложение экземпляра обработано" : "Не удалось предложить экземпляр";
+    return entry.message;
+}
+
 function renderJournal() {
-    $("journal-count").textContent = journal.length;
-    $("clear-journal").disabled = !journal.length;
-    const rows = journal.map(record => {
+    $("journal-count").textContent = String(journalTotal);
+    $("clear-journal").disabled = journalLoading;
+    $("journal-status").textContent = journalMessage || (journalLoading
+        ? "Загружаем записи…" : "Обновляется автоматически каждые 3 секунды.");
+    $("journal-page").textContent = `Страница ${journalPage} из ${Math.max(1, Math.ceil(journalTotal / journalPageSize))}`;
+    $("journal-newer").disabled = journalLoading || journalPage === 1;
+    $("journal-older").disabled = journalLoading || journalPage * journalPageSize >= journalTotal;
+    const rows = journal.map(entry => {
         const row = el("button", "journal-row");
+        row.dataset.logId = entry.id;
         row.type = "button";
         const status = el("span", "journal-status");
-        status.append(resultPill(record), el("span", "latency", `${record.duration} мс`));
-        row.append(el("span", "stamp", time.format(record.at)), el("strong", "", serviceByKey.get(record.service).name),
-            el("code", "", `${record.method} ${record.path}`), status, iconElement("arrow", "row-arrow"));
+        status.append(pill(["Error", "Critical"].includes(entry.level) ? "error" : "ready", entry.level));
+        const date = new Date(entry.createdAtUtc);
+        row.append(el("span", "stamp", date.toLocaleString("ru-RU")),
+            el("strong", "", entry.service.replace(/^Library\./, "").replace(/\.Api$/, "")),
+            el("span", "", journalAction(entry)), status, iconElement("arrow", "row-arrow"));
         row.addEventListener("click", () => {
-            renderResult($("response-detail"), record);
+            $("response-detail").replaceChildren(
+                el("h3", "", journalAction(entry)),
+                el("p", "", entry.message),
+                el("p", "helper-note", `Уровень ${entry.level} · ${date.toLocaleString("ru-RU")}`),
+                el("p", "helper-note", `Идентификатор запроса ${entry.requestId || "не указан"}`));
             $("response-dialog").showModal();
         });
         return row;
     });
-    $("journal-list").replaceChildren(...(rows.length ? rows : [el("p", "empty", "Здесь появятся результаты запросов к сервисам.")]));
+    $("journal-list").replaceChildren(...(rows.length ? rows
+        : [el("p", "empty", journalLoaded ? "Сохранённых записей пока нет." : "Загружаем журнал сервера…")]));
 }
 
+async function loadJournal() {
+    if (journalLoading || view !== "journal" || !isStaff()) return;
+    const account = user;
+    const activity = $("journal-activity").value;
+    journalLoading = true;
+    $("clear-journal").disabled = true;
+    try {
+        const result = await api("logging", `/api/logs?page=${journalPage}&pageSize=${journalPageSize}&activity=${encodeURIComponent(activity)}`, {
+            token: account.token, quiet: true,
+        });
+        if (user !== account || view !== "journal" || activity !== $("journal-activity").value) return;
+        if (!result.ok) throw new Error(errorMessage(result));
+        if (!Array.isArray(result.data?.items)) throw new Error("Сервис журнала вернул некорректный ответ.");
+        const changed = !journalLoaded || journalTotal !== result.data.totalCount ||
+            journal.map(entry => entry.id).join() !== result.data.items.map(entry => entry.id).join();
+        journalTotal = result.data.totalCount;
+        if (journalPage > 1 && !result.data.items.length) {
+            journalPage = Math.max(1, Math.ceil(journalTotal / journalPageSize));
+            return;
+        }
+        journal.splice(0, journal.length, ...result.data.items);
+        journalLoaded = true;
+        journalMessage = "";
+        if (changed) renderJournal();
+    } catch (error) {
+        if (user === account && view === "journal") {
+            journalMessage = `Не удалось обновить журнал. ${error.message} Следующая попытка через 3 секунды.`;
+        }
+    } finally {
+        journalLoading = false;
+        if (user === account && view === "journal") {
+            $("clear-journal").disabled = false;
+            $("journal-status").textContent = journalMessage || "Обновляется автоматически каждые 3 секунды.";
+            $("journal-newer").disabled = journalPage === 1;
+            $("journal-older").disabled = journalPage * journalPageSize >= journalTotal;
+        }
+    }
+}
 function isStaff() {
     return ["admin", "librarian"].includes(user?.profile.role);
 }
@@ -311,7 +380,7 @@ function renderOperation() {
     $("refresh-choices").hidden = !operation.fields.some(field => field.source);
     const fields = operation.fields.map(field => {
         const label = el("label", "field", field.label);
-        const input = el("select");
+        const input = el(field.type === "textarea" ? "textarea" : "select");
         const fixed = pageAction?.fixed[field.name] ?? (pageAction && field.name === "readerId" && operation.access === "session" ? user?.profile.id : undefined);
         const state = { field, input, label, fixed, items: new Map(), version: 0 };
         context.fields.set(field.name, state);
@@ -326,7 +395,14 @@ function renderOperation() {
             input.setAttribute("aria-describedby", state.note.id);
             label.append(state.note);
         } else {
-            setOptions(input, field.options, "Выберите вариант", field.defaultValue);
+            if (field.type === "textarea") {
+                input.rows = 4;
+                input.maxLength = field.maxLength;
+                input.placeholder = "Напишите, что вы думаете о книге";
+                input.addEventListener("input", updateOperationAccess);
+            } else {
+                setOptions(input, field.options, "Выберите вариант", field.defaultValue);
+            }
         }
         return label;
     });
@@ -415,7 +491,7 @@ function updateOperationAccess() {
     if (!operationForm) return;
     const { operation, fields } = operationForm;
     const allowed = canRun(operation);
-    const missingChoice = [...fields.values()].some(state => state.input.disabled || !state.input.value);
+    const missingChoice = [...fields.values()].some(state => state.input.disabled || !state.input.value.trim());
     $("operation-run").disabled = operationBusy || !allowed || missingChoice;
     $("refresh-choices").disabled = operationBusy || !allowed;
     $("operation-select").disabled = operationBusy;
@@ -520,6 +596,7 @@ async function loadDemoProfiles() {
 function renderAuth() {
     const staff = isStaff();
     $("account-label").textContent = user?.profile.fullName ?? "Войти";
+    $("register-open").hidden = Boolean(user);
     $("auth-guest").hidden = Boolean(user);
     $("auth-session").hidden = !user;
     $("logout").disabled = authBusy || Boolean(runController);
@@ -541,6 +618,53 @@ function openAccount() {
     if (!user) loadDemoProfiles();
 }
 
+let registering = false;
+function credentialsMode(register) {
+    registering = register;
+    const fields = $("credentials-form").elements;
+    $("name-field").hidden = !register;
+    fields.fullName.required = register;
+    fields.password.minLength = register ? 12 : 1;
+    fields.password.autocomplete = register ? "new-password" : "current-password";
+    $("credentials-submit").textContent = register ? "Зарегистрироваться" : "Войти";
+    $("auth-switch").textContent = register ? "У меня уже есть аккаунт" : "Создать аккаунт";
+    $("credentials-status").textContent = register ? "Пароль — от 12 символов." : "";
+}
+$("register-open").addEventListener("click", () => { openAccount(); credentialsMode(true); });
+$("auth-switch").addEventListener("click", () => credentialsMode(!registering));
+$("credentials-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (authBusy) return;
+    const fields = event.currentTarget.elements;
+    const email = fields.email.value.trim();
+    const password = fields.password.value;
+    authBusy = true;
+    $("credentials-submit").disabled = true;
+    try {
+        if (registering) {
+            const created = await api("auth", "/api/auth/register", {method:"POST", body:{email,password,fullName:fields.fullName.value.trim()}});
+            if (!created.ok) throw new Error(errorMessage(created));
+            credentialsMode(false);
+        }
+        const login = await api("auth", "/api/auth/login", {method:"POST", body:{email,password,device:"Библиотека Лист"}});
+        if (!login.ok) throw new Error(errorMessage(login));
+        const identity = await api("auth", "/api/auth/me", {token:login.data.accessToken});
+        if (!identity.ok) throw new Error(errorMessage(identity));
+        fields.password.value = "";
+        setUser(login.data.accessToken, identity.data, login.data);
+        const next = pendingAction;
+        pendingAction = null;
+        renderAuth();
+        $("auth-dialog").close();
+        setView({scroll:false});
+        if (next?.route === route) openAction(next.id, next.fixed);
+    } catch (error) {
+        $("credentials-status").textContent = error.message;
+    } finally {
+        authBusy = false;
+        $("credentials-submit").disabled = false;
+    }
+});
 async function loginDemo(profile) {
     if (authBusy || user) return;
     authBusy = true;
@@ -553,7 +677,7 @@ async function loginDemo(profile) {
         if (!login.ok) throw new Error(errorMessage(login));
         const identity = await api("auth", "/api/auth/me", { token: login.data.accessToken });
         if (!identity.ok) throw new Error(errorMessage(identity));
-        setUser(login.data.accessToken, identity.data);
+        setUser(login.data.accessToken, identity.data, login.data);
         $("auth-message").textContent = "Вход выполнен.";
         renderAuth();
         const next = pendingAction;
@@ -577,8 +701,10 @@ async function logout() {
     const result = await api("auth", "/api/auth/logout", { method: "POST", token: user.token });
     if (result.ok || result.status === 401) {
         user = null;
+        session.clear();
         sessionStorage.removeItem(sessionKey);
         journal.length = 0;
+        journalPage = 1; journalTotal = 0; journalLoaded = false; journalMessage = "";
         runState = stages.map(() => ({ state: "pending" }));
         $("scenario-status").textContent = "Ожидает запуска";
         renderScenario();
@@ -592,9 +718,10 @@ async function logout() {
     renderAuth();
 }
 
-function setUser(token, identity) {
+function setUser(token, identity, tokens) {
     user = { token, profile: { ...identity, role: identity.role.toLowerCase() } };
-    sessionStorage.setItem(sessionKey, token);
+    if (tokens) session.save(tokens);
+    sessionStorage.removeItem(sessionKey);
 }
 
 function renderScenario() {
@@ -675,21 +802,41 @@ $("service-dialog").addEventListener("close", () => {
 $("auth-dialog").addEventListener("close", () => {
     if (!$("auth-dialog").open) pendingAction = null;
 });
-$("account").addEventListener("click", openAccount);
+$("account").addEventListener("click", () => { credentialsMode(false); openAccount(); });
 $("scenario-account").addEventListener("click", openAccount);
 $("logout").addEventListener("click", logout);
 $("run-scenario").addEventListener("click", startScenario);
 $("stop-scenario").addEventListener("click", () => { runController?.abort(); renderScenario(); });
-$("clear-journal").addEventListener("click", () => { journal.length = 0; renderJournal(); });
+$("clear-journal").addEventListener("click", () => loadJournal());
+$("journal-newer").addEventListener("click", () => { journalPage = Math.max(1, journalPage - 1); loadJournal(); });
+$("journal-older").addEventListener("click", () => { journalPage++; loadJournal(); });
+$("journal-activity").addEventListener("change", () => {
+    journalPage = 1;
+    journalLoaded = false;
+    journal.splice(0);
+    journalTotal = 0;
+    renderJournal();
+    loadJournal();
+});
+setInterval(loadJournal, 3000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadJournal(); });
 
 const legacyRoutes = { "#overview": "/", "#scenario": "/staff/diagnostics/scenario", "#journal": "/staff/diagnostics/journal" };
 if (location.pathname === "/" && Object.hasOwn(legacyRoutes, location.hash)) history.replaceState(null, "", legacyRoutes[location.hash]);
-const savedToken = sessionStorage.getItem(sessionKey);
+const savedToken = session.read()?.accessToken || sessionStorage.getItem(sessionKey);
 if (savedToken) {
     const identity = await api("auth", "/api/auth/me", { token: savedToken, quiet: true });
-    if (identity.ok) setUser(savedToken, identity.data);
-    else sessionStorage.removeItem(sessionKey);
+    if (identity.ok) setUser(session.read()?.accessToken || savedToken, identity.data);
+    else if (identity.status === 401) { session.clear(); sessionStorage.removeItem(sessionKey); }
 }
 renderAuth();
 renderScenario();
 setView();
+
+
+
+
+
+
+
+

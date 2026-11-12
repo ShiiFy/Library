@@ -1,4 +1,4 @@
-param(
+﻿param(
     [ValidatePattern('^[a-z0-9][a-z0-9_-]*$')][string]$ProjectName = 'library',
     [ValidateRange(1,65535)][int]$Port = 5173
 )
@@ -9,29 +9,48 @@ $panel = "http://127.0.0.1:$Port"
 $setupDevice = 'Подготовка демонстрационной библиотеки'
 $sessions = @{}
 
+Add-Type -AssemblyName System.Net.Http
+
 function Invoke-LibraryApi($Service, $Path, $Method = 'GET', $Body = $null, $Token = $null, [switch]$AllowFailure) {
-    $request = @{
-        Uri = "$panel/backend/$Service$Path"
-        Method = $Method
-        TimeoutSec = 8
-        NoProxy = $true
-        SkipHttpErrorCheck = $true
+    $handler = New-Object System.Net.Http.HttpClientHandler
+    $handler.UseProxy = $false
+    $client = New-Object System.Net.Http.HttpClient($handler)
+    $client.Timeout = [TimeSpan]::FromSeconds(8)
+    $message = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::new($Method), "$panel/backend/$Service$Path")
+    $httpResponse = $null
+    try {
+        if ($Token) { $message.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', $Token) }
+        if ($null -ne $Body) {
+            $json = $Body | ConvertTo-Json -Compress -Depth 5
+            $message.Content = New-Object System.Net.Http.StringContent($json, [Text.Encoding]::UTF8, 'application/json')
+        }
+        $httpResponse = $client.SendAsync($message).GetAwaiter().GetResult()
+        $content = $httpResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        $response = [pscustomobject]@{
+            StatusCode = [int]$httpResponse.StatusCode
+            Content = $content
+            Headers = @{ 'Content-Type' = [string]$httpResponse.Content.Headers.ContentType }
+        }
+        if ($AllowFailure) { return $response }
+        if ($response.StatusCode -notin 200..299) { throw "$Method $Service$Path вернул HTTP $($response.StatusCode)." }
+        if ($content -and $response.Headers['Content-Type'] -match 'json') { $content | ConvertFrom-Json }
     }
-    if ($Token) { $request.Headers = @{ Authorization = "Bearer $Token" } }
-    if ($null -ne $Body) {
-        $request.ContentType = 'application/json; charset=utf-8'
-        $request.Body = $Body | ConvertTo-Json -Compress -Depth 5
-    }
-    $response = Invoke-WebRequest @request
-    if ($AllowFailure) { return $response }
-    if ([int]$response.StatusCode -notin 200..299) {
-        throw "$Method $Service$Path вернул HTTP $($response.StatusCode)."
-    }
-    if ($response.Content -and $response.Headers['Content-Type'] -match 'json') {
-        $response.Content | ConvertFrom-Json
+    finally {
+        if ($httpResponse) { $httpResponse.Dispose() }
+        $message.Dispose()
+        $client.Dispose()
     }
 }
 
+function New-DemoPassword {
+    $bytes = New-Object byte[] 32
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $rng.GetBytes($bytes)
+        return ([BitConverter]::ToString($bytes)).Replace('-', '')
+    }
+    finally { $rng.Dispose() }
+}
 function Wait-LibraryApi($Service) {
     $deadline = [DateTime]::UtcNow.AddSeconds(90)
     do {
@@ -100,7 +119,7 @@ try {
 
     $accountsFile = Join-Path $directory 'accounts.json'
     if (Test-Path -LiteralPath $accountsFile) {
-        $demo = Get-Content -LiteralPath $accountsFile -Raw | ConvertFrom-Json
+        $demo = Get-Content -LiteralPath $accountsFile -Raw -Encoding UTF8 | ConvertFrom-Json
     } else {
         $tag = [Guid]::NewGuid().ToString('N').Substring(0, 12)
         $profiles = @(
@@ -111,26 +130,44 @@ try {
         )
         foreach ($profile in $profiles) {
             $profile.email = "library-$tag-$($profile.key)@example.test"
-            $profile.password = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+            $profile.password = (New-DemoPassword)
         }
         $demo = @{ profiles = $profiles; loanId = [Guid]::NewGuid() }
         $demo | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $accountsFile -Encoding utf8
     }
     foreach ($profile in $demo.profiles) { $sessions[$profile.key] = Open-DemoSession $profile }
 
-    $catalog = Get-Content -LiteralPath 'frontend/public/demo-catalog.json' -Raw | ConvertFrom-Json
+    $catalog = Get-Content -LiteralPath 'frontend/public/demo-catalog.json' -Raw -Encoding UTF8 | ConvertFrom-Json
     $books = @{}
     $copies = @{}
     foreach ($edition in ($catalog | Where-Object { $_.inventoryNumber })) {
         $search = [Uri]::EscapeDataString($edition.title)
-        $book = Read-LibraryList catalog "/api/books?search=$search" | Where-Object isbn -eq $edition.isbn | Select-Object -First 1
+        # ISBN survives a previous import made using the Windows ANSI code page.
+        $book = Read-LibraryList catalog "/api/books" | Where-Object isbn -eq $edition.isbn | Select-Object -First 1
+        if ($book -and ($book.title -cne $edition.title -or $book.author -cne $edition.author)) {
+            $book = Invoke-LibraryApi catalog "/api/books/$($book.id)" PUT @{title=$edition.title; author=$edition.author; isbn=$edition.isbn} $sessions.irina.token
+        }
         if (-not $book) {
             $book = Invoke-LibraryApi catalog '/api/books' POST @{
                 title = $edition.title; author = $edition.author; isbn = $edition.isbn
             } $sessions.irina.token
         }
-        $copy = Read-LibraryList inventory "/api/copies?bookId=$($book.id)" |
-            Where-Object inventoryNumber -eq $edition.inventoryNumber | Select-Object -First 1
+        $editionCopies = @(Read-LibraryList inventory "/api/copies?bookId=$($book.id)")
+        $copy = $editionCopies | Where-Object inventoryNumber -ceq $edition.inventoryNumber | Select-Object -First 1
+        # Repair only known seed numbers corrupted by a previous Windows PowerShell ANSI import.
+        foreach ($codePage in 1252,1251) {
+            $broken = [Text.Encoding]::GetEncoding($codePage).GetString([Text.Encoding]::UTF8.GetBytes($edition.inventoryNumber))
+            $legacy = $editionCopies | Where-Object inventoryNumber -ceq $broken | Select-Object -First 1
+            if (-not $legacy) { continue }
+            $newNumber = if ($copy) { $edition.inventoryNumber + '-ИМПОРТ-' + $legacy.id.Substring(0,8) } else { $edition.inventoryNumber }
+            $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($newNumber))
+            $oldEncoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($broken))
+            $copyId = [guid]$legacy.id
+            $sql = "UPDATE copies SET `"InventoryNumber`"=convert_from(decode('$encoded','base64'),'UTF8') WHERE `"Id`"='$copyId' AND `"InventoryNumber`"=convert_from(decode('$oldEncoded','base64'),'UTF8');"
+            $sql | docker compose -p $ProjectName exec -T postgres psql -v ON_ERROR_STOP=1 -U library -d inventory_db | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Не удалось исправить номер демонстрационного экземпляра.' }
+            if (-not $copy) { $copy = $legacy }
+        }
         if (-not $copy) {
             $copy = Invoke-LibraryApi inventory '/api/copies' POST @{
                 bookId = $book.id; inventoryNumber = $edition.inventoryNumber
@@ -140,6 +177,7 @@ try {
         $copies[$edition.title] = $copy
     }
 
+    if (-not $books['Мастер и Маргарита'].id -or -not $copies['Мастер и Маргарита'].id) { throw 'Для демонстрационной выдачи отсутствует книга или экземпляр.' }
     $borrowedBook = $books['Мастер и Маргарита']
     Invoke-LibraryApi loans '/api/loans' POST @{
         id = $demo.loanId; readerId = $sessions.maria.id
@@ -175,14 +213,16 @@ location = /backend/auth/api/auth/demo/__PROFILE__ {
 '@
     foreach ($profile in $demo.profiles) {
         $payload = @{ email = $profile.email; password = $profile.password; device = 'Library' } |
-            ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii
+            ConvertTo-Json -Compress
         $routes += "`n" + $route.Replace('__PROFILE__', $profile.key).Replace('__BODY__', $payload)
     }
-    $demo.profiles | Select-Object key,name,role | ConvertTo-Json -AsArray |
-        Set-Content -LiteralPath (Join-Path $directory 'profiles.json') -Encoding utf8
-    $routes | Set-Content -LiteralPath (Join-Path $directory 'routes.conf') -Encoding utf8
-    docker compose -p $ProjectName exec -T frontend nginx -t *> $null
-    docker compose -p $ProjectName exec -T frontend nginx -s reload *> $null
+    $profileJson = ConvertTo-Json -InputObject @($demo.profiles | Select-Object key,name,role)
+    [IO.File]::WriteAllText((Join-Path $directory 'profiles.json'), $profileJson, (New-Object Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText((Join-Path $directory 'routes.conf'), $routes, (New-Object Text.UTF8Encoding($false)))
+    docker compose -p $ProjectName exec -T frontend nginx -t
+    if ($LASTEXITCODE -ne 0) { throw 'Ошибка конфигурации nginx.' }
+    docker compose -p $ProjectName exec -T frontend nginx -s reload
+    if ($LASTEXITCODE -ne 0) { throw 'Не удалось обновить nginx.' }
     Write-Host "Демонстрационная библиотека готова. Откройте $panel/."
 }
 finally {
@@ -193,3 +233,9 @@ finally {
     }
     Pop-Location
 }
+
+
+
+
+
+

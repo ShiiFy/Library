@@ -33,6 +33,7 @@
         <main id="main" tabindex="-1">
             <header class="topbar">
                 <div class="breadcrumb"><span>Библиотека</span><span class="crumb-slash">/</span><strong id="breadcrumb">Главная</strong></div>
+                <button type="button" class="button button-outline" id="register-open">Регистрация</button>
                 <button type="button" class="button button-quiet account" id="account"><span data-icon="user"></span><span id="account-label">Войти</span></button>
             </header>
 
@@ -126,14 +127,27 @@
                     <div class="page-heading">
                         <div class="eyebrow"><span class="signal-dot"></span> ДИАГНОСТИКА ЗАПРОСОВ</div>
                         <h1 id="journal-title">Журнал запросов</h1>
-                        <p>Статусы HTTP, время ответа и результаты запросов за текущую сессию панели.</p>
+                        <p>Действия сервисов из серверного журнала. История сохраняется после перезагрузки страницы.</p>
                     </div>
                     <div class="panel journal-panel">
                         <div class="section-head">
-                            <div><h2>История <span class="count-pill" id="journal-count">0</span></h2><p>Выберите строку для просмотра ответа.</p></div>
-                            <button type="button" class="button button-outline" id="clear-journal">Очистить</button>
+                            <div><h2>История <span class="count-pill" id="journal-count">0</span></h2><p>Выберите запись для просмотра подробностей.</p></div>
+                            <button type="button" class="button button-outline" id="clear-journal">Обновить</button>
                         </div>
+                        <label class="filter-label">Показать
+                            <select id="journal-activity">
+                                <option value="">Все запросы</option>
+                                <option value="changes">Действия и изменения</option>
+                                <option value="reservations">Бронирования</option>
+                            </select>
+                        </label>
+                        <p id="journal-status" class="helper-note" role="status"></p>
                         <div id="journal-list"></div>
+                        <div class="viz-row journal-pager">
+                            <button type="button" class="button button-outline" id="journal-newer">Новее</button>
+                            <span id="journal-page" class="helper-note"></span>
+                            <button type="button" class="button button-outline" id="journal-older">Старее</button>
+                        </div>
                     </div>
                 </section>
             </div>
@@ -169,6 +183,14 @@
                 <form method="dialog"><button class="icon-button" aria-label="Закрыть"><span data-icon="close"></span></button></form>
             </header>
             <div id="auth-guest">
+                <form id="credentials-form" class="auth-fields">
+                    <label id="name-field" hidden>Имя и фамилия<input name="fullName" autocomplete="name" minlength="2" maxlength="200"></label>
+                    <label>Электронная почта<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+                    <label>Пароль<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+                    <button class="button button-primary" type="submit" id="credentials-submit">Войти</button>
+                    <button class="button button-quiet" type="button" id="auth-switch">Создать аккаунт</button>
+                </form>
+                <p id="credentials-status" class="helper-note" role="status"></p>
                 <p>Выберите профиль демонстрационной библиотеки.</p>
                 <div id="demo-profiles" class="demo-profiles"></div>
             </div>
@@ -188,3 +210,6 @@
     </dialog>
 </body>
 </html>
+
+
+

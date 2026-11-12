@@ -356,3 +356,6 @@ dialog::backdrop { background: #21173565; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; }
 }
+.auth-fields {display:grid;gap:.75rem;margin-block:1rem}.auth-fields label:not([hidden]) {display:grid;gap:.3rem}.auth-fields input {font:inherit;padding:.65rem;border:1px solid #d9d4cb;border-radius:.5rem;width:100%;box-sizing:border-box}
+.field textarea { box-sizing: border-box; width: 100%; resize: vertical; font: inherit; color: inherit; padding: .65rem; border: 1px solid #d9d4cb; border-radius: .5rem; }
+.journal-pager {display:flex;align-items:center;justify-content:center;gap:1rem;flex-wrap:wrap;margin-top:1rem}

@@ -1,4 +1,4 @@
-param([string]$ProjectName = 'library', [switch]$SkipDemoSetup)
+﻿param([string]$ProjectName = 'library', [switch]$SkipDemoSetup)
 
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
@@ -13,3 +13,4 @@ try {
 finally {
     Pop-Location
 }
+

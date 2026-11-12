@@ -11,13 +11,6 @@ const fineId = pick("fineId", "Штраф", "fines", "readerId");
 const edition = pick("edition", "Издание", "newLibraryEditions");
 const condition = select("condition", "Состояние книги", ["Хорошее", "Новое", "Удовлетворительное"], "Хорошее");
 const inventorySeries = { "Абонемент": "АБ", "Читальный зал": "ЧЗ", "Детский фонд": "ДФ" };
-const reviewTexts = [
-    "Читается легко, особенно понравились диалоги.",
-    "Хорошая книга для обсуждения в читательском клубе.",
-    "Начало неспешное, но ближе к финалу стало интересно.",
-    "Хочется перечитать и обратить внимание на детали.",
-    "История мне не близка, хотя язык автора понравился.",
-];
 const op = (label, method, path, access = "session", fields = [], body) => ({ label, method, path, access, fields, body });
 const read = (label, path, access = "session", fields) => op(label, "GET", path, access, fields);
 const write = (label, path, access, fields, body = values => values) => op(label, "POST", path, access, fields, body);
@@ -59,7 +52,7 @@ export const services = [
         read("Рейтинг книги", "/api/reviews/books/{bookId}/rating", "public", [bookId]),
         action("review", write("Оставить отзыв", "/api/reviews", "session", [
             bookId, readerId, select("rating", "Оценка от 1 до 5", [1, 2, 3, 4, 5], 5),
-            select("text", "Текст отзыва", reviewTexts),
+            { name: "text", label: "Ваш отзыв", type: "textarea", maxLength: 2000 },
         ])),
     ] },
     { key: "loans", name: "Loans", port: 7267, description: "Выдача, продление и возврат", icon: "transfer", group: "circulation", operations: [
@@ -131,3 +124,4 @@ export const serviceByKey = new Map(services.map(service => [service.key, servic
 export const actionById = new Map(services.flatMap(service => service.operations
     .filter(operation => operation.id).map(operation => [operation.id, { service, operation }])));
 export const readiness = read("Проверить готовность", "/ready", "public");
+

@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 $envFile = Join-Path $PSScriptRoot '.env'
 if (Test-Path -LiteralPath $envFile) {
@@ -25,3 +25,4 @@ try {
 finally {
     $random.Dispose()
 }
+

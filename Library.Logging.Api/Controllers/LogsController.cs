@@ -13,6 +13,7 @@ namespace Library.Logging.Api.Controllers
             var x = await service.GetAsync(id, ct);
             return x == null ? NotFound() : Ok(x);
         }
-        [HttpGet] public async Task<IActionResult> List(CancellationToken ct, int page = 1, int pageSize = 20, string? source = null, string? level = null, string? requestId = null) => Ok(await service.ListAsync(page, pageSize, source, level, requestId, ct));
+        [HttpGet] public async Task<IActionResult> List(CancellationToken ct, int page = 1, int pageSize = 20, string? source = null, string? level = null, string? requestId = null, string? activity = null) => Ok(await service.ListAsync(page, pageSize, source, level, requestId, activity, ct));
     }
 }
+
