@@ -9,15 +9,12 @@ const copyId = pick("copyId", "Экземпляр", "copies");
 const activeLoan = pick("loanId", "Активная выдача", "activeLoans", "readerId");
 const fineId = pick("fineId", "Штраф", "fines", "readerId");
 const edition = pick("edition", "Издание", "newLibraryEditions");
+const textField = (name, label, maxLength, extra = {}) => ({ name, label, maxLength, type: "text", ...extra });
+const editionFields = [textField("title", "Название", 300), textField("author", "Автор", 200),
+    textField("isbn", "ISBN (13 цифр)", 13, { pattern: "[0-9]{13}" })];
+const demandId = textField("demandId", "Запрос", 36, { hidden: true });
 const condition = select("condition", "Состояние книги", ["Хорошее", "Новое", "Удовлетворительное"], "Хорошее");
 const inventorySeries = { "Абонемент": "АБ", "Читальный зал": "ЧЗ", "Детский фонд": "ДФ" };
-const reviewTexts = [
-    "Читается легко, особенно понравились диалоги.",
-    "Хорошая книга для обсуждения в читательском клубе.",
-    "Начало неспешное, но ближе к финалу стало интересно.",
-    "Хочется перечитать и обратить внимание на детали.",
-    "История мне не близка, хотя язык автора понравился.",
-];
 const op = (label, method, path, access = "session", fields = [], body) => ({ label, method, path, access, fields, body });
 const read = (label, path, access = "session", fields) => op(label, "GET", path, access, fields);
 const write = (label, path, access, fields, body = values => values) => op(label, "POST", path, access, fields, body);
@@ -61,7 +58,7 @@ export const services = [
         read("Рейтинг книги", "/api/reviews/books/{bookId}/rating", "public", [bookId]),
         action("review", write("Оставить отзыв", "/api/reviews", "session", [
             bookId, readerId, select("rating", "Оценка от 1 до 5", [1, 2, 3, 4, 5], 5),
-            select("text", "Текст отзыва", reviewTexts),
+            { name: "text", label: "Ваш отзыв", type: "textarea", maxLength: 2000 },
         ])),
     ] },
     { key: "loans", name: "Loans", port: 7267, description: "Выдача, продление и возврат", icon: "transfer", group: "circulation", operations: [
@@ -69,6 +66,12 @@ export const services = [
         read("Выдачи читателя", "/api/loans?readerId={readerId}", "staff", [readerId]),
         action("issue", write("Выдать экземпляр", "/api/loans", "staff", [readerId, bookId, pick("copyId", "Экземпляр книги", "issuableCopies", "bookId")],
             values => ({ ...values, id: crypto.randomUUID() }))),
+        action("collect-reservation", {
+            ...write("Пользователь забрал книгу", "/api/loans", "staff",
+                [readerId, bookId, pick("copyId", "Забронированный экземпляр", "issuableCopies", "bookId")],
+                values => ({ ...values, id: crypto.randomUUID() })),
+            submitLabel: "Подтвердить получение книги",
+        }),
         action("renew", write("Продлить выдачу", "/api/loans/{loanId}/renew", "session", [readerId, activeLoan], () => ({ requestId: crypto.randomUUID() }))),
         action("return", write("Принять возврат", "/api/loans/{loanId}/return", "staff", [readerId, activeLoan], () => undefined)),
         action("lost", write("Отметить потерю", "/api/loans/{loanId}/lost", "staff", [readerId, activeLoan], () => undefined)),
@@ -111,11 +114,15 @@ export const services = [
         read("Список пожертвований", "/api/donations?pageSize=10"),
         action("donate-book", write("Подарить книгу из каталога", "/api/donations", "session", [readerId, bookId, condition],
             (values, chosen) => ({ readerId: values.readerId, ...bookDetails(chosen.bookId), condition: values.condition }))),
-        action("donate-edition", write("Предложить новое издание", "/api/donations", "session", [readerId, edition, condition],
-            (values, chosen) => ({ readerId: values.readerId, ...bookDetails(chosen.edition), condition: values.condition }))),
+        action("donate-edition", write("Предложить новое издание", "/api/donations", "session", [readerId, ...editionFields, textField("condition", "Состояние книги", 1000)])),
+        action("request-edition", write("Запросить отсутствующую книгу", "/api/demand-submissions", "session", editionFields)),
+        ...[["give-demand", "Передать в дар"], ["lend-demand", "Предоставить временно"]].map(([id, label]) =>
+            action(id, write(label, "/api/donations", "session", [readerId, demandId, textField("condition", "Состояние книги и условия передачи", 900)],
+                values => ({ ...values, title: "По запросу", author: "По запросу", condition: label + " · " + values.condition })))),
+        ...[["approve", "Опубликовать"], ["reject", "Отклонить"]].map(([verb, label]) =>
+            action(verb + "-demand", write(label, "/api/demand-submissions/{demandId}/" + verb, "staff", [demandId], () => undefined))),
         action("approve-donation", write("Одобрить дарение", "/api/donations/{donationId}/approve", "staff",
-            [readerId, pick("donationId", "Заявка на дарение", "pendingDonations", "readerId"),
-                pick("bookId", "Издание в каталоге", "donationBooks", "donationId")], values => ({ bookId: values.bookId }))),
+            [readerId, pick("donationId", "Заявка на дарение", "pendingDonations", "readerId")], () => ({}))),
         action("receive-donation", write("Принять книгу в фонд", "/api/donations/{donationId}/receive", "staff",
             [readerId, pick("donationId", "Одобренное пожертвование", "approvedDonations", "readerId")], () => undefined)),
     ] },

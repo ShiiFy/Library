@@ -10,12 +10,12 @@ var app = ServiceHost.Build<NotificationsDb>(args, "notifications", services =>
 });
 var notifications = app.MapGroup("/api/notifications").RequireAuthorization().WithTags("Notifications");
 
-notifications.MapGet("/", async (ClaimsPrincipal user, NotificationsDb db, CancellationToken ct) =>
+notifications.MapGet("/", async (bool? unreadOnly, ClaimsPrincipal user, NotificationsDb db, CancellationToken ct) =>
 {
     var readerId = user.Subject();
     return TypedResults.Ok(await db.Notifications
         .Where(item => item.ReaderId == readerId && item.Status == DeliveryStatus.Delivered)
-        .OrderByDescending(item => item.CreatedAt).ToListAsync(ct));
+        .Where(item => unreadOnly != true || item.ReadAt == null).OrderByDescending(item => item.CreatedAt).ToListAsync(ct));
 }).WithSummary("Read your in-app inbox");
 
 notifications.MapPut("/{id:guid}/read", async (Guid id, ClaimsPrincipal user, NotificationsDb db,

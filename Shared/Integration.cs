@@ -59,17 +59,18 @@ namespace Library.Integration
  catch(OperationCanceledException)when(!context.RequestAborted.IsCancellationRequested){context.Response.StatusCode=503;return;}
  using(identity){
  var uid=identity.RootElement.GetProperty("id").GetGuid();var role=identity.RootElement.GetProperty("role").GetString();
+ context.Items["LibraryUserId"]=uid;
  if(colleague||role is "admin" or "librarian"){await next(context);return;}
  var parts=(path.Value??"").Trim('/').Split('/');var root=parts.Length>1?parts[1].ToLowerInvariant():"";
- var allow=false;
+ var allow=service=="Donations" && root=="demand-submissions" && parts.Length==2 && method=="POST";
  if(service=="Recommendations")allow=parts.Length>=4&&Guid.TryParse(parts[3],out var target)&&target==uid;
  if(service=="Readers")allow=parts.Length==3&&Guid.TryParse(parts[2],out var target)&&target==uid&&method is "GET" or "PUT";
  if(service=="Fines"&&parts.Length==5&&parts[2].Equals("readers",StringComparison.OrdinalIgnoreCase))allow=Guid.TryParse(parts[3],out var target)&&target==uid&&method=="GET";
- if(service is "Fines" or "Payments" or "Donations" &&parts.Length==2&&root!="book-demands"&&method=="GET"){
+ if(service is "Fines" or "Payments" or "Donations" &&parts.Length==2&&root!="book-demands"&&root!="demand-submissions"&&method=="GET"){
  var query=QueryHelpers.ParseQuery(context.Request.QueryString.Value);
  query["readerId"]=uid.ToString();context.Request.QueryString=QueryString.Create(query.SelectMany(x=>x.Value.Select(v=>new KeyValuePair<string,string?>(x.Key,v))));allow=true;
  }
- if(service is "Reviews" or "Donations" &&parts.Length==2&&root!="book-demands"&&method=="POST"){
+ if(service is "Reviews" or "Donations" &&parts.Length==2&&root!="book-demands"&&root!="demand-submissions"&&method=="POST"){
  context.Request.EnableBuffering();try{using var body=await JsonDocument.ParseAsync(context.Request.Body,cancellationToken:context.RequestAborted);allow=ReadGuid(body.RootElement,"readerId")==uid;}catch(JsonException){context.Response.StatusCode=400;return;}finally{context.Request.Body.Position=0;}
  }
  async Task<bool> Owns(string url){

@@ -97,14 +97,23 @@ function Repair-CopyNumber($Copy, [string]$Number) {
 
 function Open-DemoSession($Account) {
     $body = @{ email = $Account.email; password = $Account.password; device = $setupDevice }
-    $login = Invoke-LibraryApi auth '/api/auth/login' POST $body -AllowFailure
-    if ($login.StatusCode -eq 401) {
-        Invoke-LibraryApi auth '/api/auth/register' POST @{
-            email = $Account.email; password = $Account.password; fullName = $Account.name
-        } | Out-Null
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
         $login = Invoke-LibraryApi auth '/api/auth/login' POST $body -AllowFailure
+        $status = $login.StatusCode
+        if ($status -eq 401) {
+            $registration = Invoke-LibraryApi auth '/api/auth/register' POST @{
+                email = $Account.email; password = $Account.password; fullName = $Account.name
+            } -AllowFailure
+            $status = $registration.StatusCode
+            if ($status -in 201, 409) {
+                $login = Invoke-LibraryApi auth '/api/auth/login' POST $body -AllowFailure
+                $status = $login.StatusCode
+            }
+        }
+        if ($status -notin 502, 503, 504 -or $attempt -eq 3) { break }
+        Start-Sleep -Seconds 2
     }
-    if ($login.StatusCode -ne 200) { throw "Auth вернул HTTP $($login.StatusCode) для демонстрационного профиля." }
+    if ($status -ne 200) { throw "Auth вернул HTTP $status для демонстрационного профиля." }
     $access = ($login.Content | ConvertFrom-Json).accessToken
     $user = Invoke-LibraryApi auth '/api/auth/me' -Token $access
     if ($user.role -eq 'reader' -and $Account.role -eq 'admin') {
@@ -239,16 +248,6 @@ try {
         throw "Не удалось проверить демонстрационную выдачу. HTTP $($existingLoan.StatusCode)."
     }
 
-    $reviewedBook = $books['Вишнёвый сад']
-    $review = Read-LibraryList reviews "/api/reviews?bookId=$($reviewedBook.id)" |
-        Where-Object readerId -eq $sessions.elena.id | Select-Object -First 1
-    if (-not $review) {
-        Invoke-LibraryApi reviews '/api/reviews' POST @{
-            bookId = $reviewedBook.id; readerId = $sessions.elena.id; rating = 5
-            text = 'Короткая пьеса, к которой хочется вернуться. Особенно запомнился финал.'
-        } $sessions.elena.token | Out-Null
-    }
-
     $routes = @'
 location = /demo/profiles.json {
     alias /etc/nginx/library-demo/profiles.json;
@@ -273,7 +272,9 @@ location = /backend/auth/api/auth/demo/__PROFILE__ {
             ConvertTo-Json -Compress
         $routes += "`n" + $route.Replace('__PROFILE__', $profile.key).Replace('__BODY__', $payload)
     }
-    $publicProfiles = @($demo.profiles | Select-Object key,name,role)
+    $publicProfiles = @(foreach ($profile in $demo.profiles) {
+        @{ key = $profile.key; name = $profile.name; role = $profile.role }
+    })
     [IO.File]::WriteAllText((Join-Path $directory 'profiles.json'), (ConvertTo-Json -InputObject $publicProfiles))
     [IO.File]::WriteAllText((Join-Path $directory 'routes.conf'), $routes)
     if ($KubernetesContext) {
@@ -293,7 +294,7 @@ finally {
     foreach ($session in $sessions.Values) {
         try { Invoke-LibraryApi auth '/api/auth/logout' POST -Token $session.token -AllowFailure | Out-Null }
         catch [System.Net.Http.HttpRequestException] {}
-        catch [System.Threading.Tasks.TaskCanceledException] {}
+        catch [TimeoutException] {}
     }
     $client.Dispose()
     Pop-Location

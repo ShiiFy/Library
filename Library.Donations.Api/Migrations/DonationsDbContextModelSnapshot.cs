@@ -39,6 +39,10 @@ namespace Library.Donations.Api.Migrations
                     b.Property<int>("InterestedCount")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("RequesterId").HasColumnType("uuid");
+
+                    b.Property<bool>("PendingReview").HasColumnType("boolean");
+
                     b.Property<bool>("IsOpen")
                         .HasColumnType("boolean");
 

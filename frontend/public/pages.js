@@ -1,4 +1,3 @@
-import { notificationText } from "./presentation.js";
 import { errorMessage } from "./api.js";
 import { createListLoader, shortDate, withStatus } from "./choices.js";
 import { actionById } from "./services.js";
@@ -7,7 +6,6 @@ const readerPages = [
     ["/reader/loans", "Мои выдачи", "transfer", "Книги на руках, сроки возврата и продление."],
     ["/reader/reservations", "Мои брони", "bookmark", "Место в очереди и книги, готовые к выдаче."],
     ["/reader/fines", "Штрафы и платежи", "card", "Начисления и история учебных оплат."],
-    ["/reader/notifications", "Уведомления", "bell", "Сообщения о книгах, сроках и платежах."],
     ["/reader/recommendations", "Рекомендации", "sparkle", "Книги по вашему выбору, оценкам и любимым авторам."],
 ];
 
@@ -36,7 +34,6 @@ const active = (item, ...states) => states.some(status => status.toLowerCase() =
 export function createLibraryPages({ container, api, el, iconElement, openAccount, openAction }) {
     let controller;
     const readerSelections = new Map();
-    const openReservationReaders = new Set();
     const bookSelections = new WeakMap();
 
     function selectBook(user, bookId) {
@@ -355,7 +352,7 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                 const readers = await list("readers", "/api/readers");
                 if (!readers.length) return el("p", "library-empty", "В библиотеке пока нет читателей.");
                 const filter = selectField("Читатель", [["", "Выберите читателя"],
-                    ...readers.map(reader => [reader.id, line(reader.fullName, reader.libraryCardNumber)])]);
+                    ...readers.map(reader => [reader.id, line(reader.fullName, reader.email)])]);
                 filter.select.value = readerSelections.get(route) ?? "";
                 if (filter.select.selectedIndex < 0) filter.select.value = "";
                 const panel = el("div");
@@ -396,42 +393,33 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                         firstWaiting.set(reservation.bookId, reservation.id);
                 }
 
-                const groups = el("div", "reservation-readers");
-                for (const [owner, rows] of Map.groupBy(reservations, reservation => reservation.readerId)) {
-                    const reader = readerIndex.get(owner);
-                    const details = el("details", "reservation-reader");
-                    details.open = openReservationReaders.has(owner);
-                    details.addEventListener("toggle", () => {
-                        if (details.open) openReservationReaders.add(owner);
-                        else openReservationReaders.delete(owner);
-                    });
-                    const summary = el("summary", "", line(reader?.fullName ?? "Читатель без профиля", reader?.libraryCardNumber));
-                    summary.append(el("span", "library-badge", `Броней · ${rows.length}`));
-                    details.append(summary, records(rows, reservation => {
-                        const book = catalog.get(reservation.bookId);
-                        const held = copiesById.get(reservation.copyId);
-                        const ready = active(reservation, "Ready") && held && active(held, "Reserved")
-                            && held.operationId === reservation.id;
-                        const issued = active(reservation, "Ready") && held && active(held, "OnLoan");
-                        const free = freeCounts.get(reservation.bookId) ?? 0;
-                        const availability = !copies ? "Наличие недоступно" : ready
-                            ? `Для читателя отложен экземпляр ${held.inventoryNumber}`
-                            : issued ? "Экземпляр уже выдан"
-                                : free ? `Свободных экземпляров · ${free}` : "Свободных экземпляров нет";
-                        const fixed = { bookId: reservation.bookId };
-                        return {
-                            title: book ? bookLink(book.id, book.title) : "Книга из фонда",
-                            detail: line(book?.author, availability, active(reservation, "Waiting") && `Номер в очереди ${reservation.queueNumber}`,
-                                reservation.pickupBy && `Забрать до ${shortDate(reservation.pickupBy)}`),
-                            status: issued ? "Выдана" : withStatus(reservation),
-                            control: ready ? action("issue", { ...fixed, readerId: owner, copyId: held.id }, "Выдать")
-                                : free > 0 && firstWaiting.get(reservation.bookId) === reservation.id
-                                    && action("offer", fixed),
-                        };
-                    }));
-                    groups.append(details);
-                }
-                return groups;
+
+                return records(reservations, reservation => {
+                    const reader = readerIndex.get(reservation.readerId);
+                    const book = catalog.get(reservation.bookId);
+                    const held = copiesById.get(reservation.copyId);
+                    const ready = active(reservation, "Ready") && held && active(held, "Reserved")
+                        && held.operationId === reservation.id;
+                    const issued = held && active(held, "OnLoan");
+                    const free = freeCounts.get(reservation.bookId) ?? 0;
+                    const title = el("div", "reservation-heading");
+                    title.append(el("strong", "", reader?.fullName ?? "Читатель без профиля"));
+                    if (book) title.append(bookLink(book.id, book.title));
+                    else title.append(el("span", "", "Книга из фонда"));
+                    return {
+                        title,
+                        detail: line(reader?.email, book?.author, shortDate(reservation.createdAt),
+                            ready ? "Экземпляр отложен для читателя" : issued ? "Выдача оформлена, бронь закрывается"
+                                : free ? "Есть свободный экземпляр" : "Ожидает свободного экземпляра",
+                            reservation.pickupBy && ("Забрать до " + shortDate(reservation.pickupBy))),
+                        status: issued ? "Выдана" : withStatus(reservation),
+                        control: ready
+                            ? action("collect-reservation", { bookId: reservation.bookId,
+                                readerId: reservation.readerId, copyId: held.id }, "Пользователь забрал книгу", true)
+                            : !issued && free > 0 && firstWaiting.get(reservation.bookId) === reservation.id
+                                && action("offer", { bookId: reservation.bookId }, "Подготовить к выдаче"),
+                    };
+                });
             });
         }
 
@@ -494,10 +482,11 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
             });
         } else if (route === "/donations") {
             container.append(heading("Подарить книгу", "Предложите своё издание. Библиотекарь рассмотрит заявку, а её статус появится на этой странице."),
-                actions(action("donate-book", {}, undefined, true), action("donate-edition")));
+                actions(action("donate-book", {}, undefined, true), action("donate-edition"), action("request-edition")));
             showInto(section(container, "Какие книги нужны библиотеке"), async () => records(
                 await publicList("donations", "/api/book-demands"), demand => ({
                     title: demand.title, detail: line(demand.author, demand.note),
+                    control: actions(action("give-demand", { demandId: demand.id }), action("lend-demand", { demandId: demand.id })),
                 }), "Сейчас у библиотеки нет открытых запросов на книги."));
             if (user) showInto(section(container, "Мои заявки"), async () =>
                 donationRows(await list("donations", "/api/donations", own)));
@@ -516,7 +505,7 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                 showInto(details, async () => {
                     const reader = await get("readers", `/api/readers/${readerId}`);
                     return records([reader], item => ({
-                        title: item.fullName, detail: item.libraryCardNumber, status: item.isBlocked ? "Заблокирован" : "Действует",
+                        title: item.fullName, status: item.isBlocked ? "Заблокирован" : "Действует",
                     }), "");
                 });
                 showInto(section(container, "Активные сеансы"), async () => records(
@@ -537,13 +526,6 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
             } else if (route === "/reader/fines") {
                 container.append(el("p", "page-note", "Учебный платёж проводит библиотекарь после создания заявки."));
                 financePanels(container, readerId);
-            } else if (route === "/reader/notifications") {
-                showInto(section(container, "Входящие"), async () => records(
-                    await list("notifications", "/api/notifications", undefined, { paged: false }),
-                    notification => ({ title: notificationText(notification.message), detail: shortDate(notification.createdAt),
-                        status: notification.readAt ? "Прочитано" : "Новое",
-                        control: !notification.readAt && action("read-notification", { notificationId: notification.id }) }),
-                    "Сообщений пока нет."));
             } else if (route === "/reader/recommendations") {
                 const preference = section(container, "Читательские предпочтения");
                 showInto(preference, async () => {
@@ -568,7 +550,7 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                     control: action("add-copy", { bookId: book.id }),
                 }), "Каталог пока пуст."));
             } else if (route === "/staff/circulation") {
-                showReservationReaders(section(container, "Читатели с бронями"));
+                showReservationReaders(section(container, "Бронирования — читатели и книги"));
                 container.append(actions(action("issue", {}, undefined, true), action("return"), action("lost")));
                 chooseReader(section(container, "Выдачи читателя"), (target, owner) => {
                     showInto(target, async () => loanRows(
@@ -578,13 +560,16 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
             } else if (route === "/staff/readers") {
                 showInto(section(container, "Зарегистрированные читатели"), async () => records(
                     await list("readers", "/api/readers"), reader => ({
-                        title: reader.fullName, detail: line(reader.libraryCardNumber, reader.email),
+                        title: reader.fullName, detail: reader.email,
                         status: reader.isBlocked ? "Заблокирован" : "Активен",
                     }), "В библиотеке пока нет читателей."));
             } else if (route === "/staff/finance") {
                 container.append(actions(action("fine", {}, undefined, true), action("confirm-payment")));
                 chooseReader(section(container, "Расчёты по читательскому билету"), (target, owner) => financePanels(target, owner, true));
             } else if (route === "/staff/donations") {
+                showInto(section(container, "Запросы книг на проверке"), async () => records(
+                    await get("donations", "/api/demand-submissions"), item => ({ title: item.title, detail: line(item.author, item.isbn),
+                        control: actions(action("approve-demand", { demandId: item.id }), action("reject-demand", { demandId: item.id })) }), "Новых запросов нет."));
                 container.append(actions(action("approve-donation", {}, undefined, true), action("receive-donation")));
                 showInto(section(container, "Заявки на дарение"), async () =>
                     donationRows(await list("donations", "/api/donations"), true));

@@ -38,8 +38,10 @@ function Import-LibraryImages($Directory) {
     $nodeArchitecture = Invoke-Cluster get node $Context -o 'jsonpath={.status.nodeInfo.architecture}'
     $archive = Join-Path $Directory "images-$([Guid]::NewGuid().ToString('N')).tar"
     try {
+        Write-Host 'Exporting Docker images for Minikube...'
         docker image save --platform "linux/$nodeArchitecture" -o $archive @images
         if ($LASTEXITCODE -ne 0) { throw 'Could not export the Library images.' }
+        Write-Host 'Loading images into Minikube. This may take several minutes...'
         & $minikube -p $Context image load $archive --overwrite=true
         if ($LASTEXITCODE -ne 0) { throw 'Could not load the Library images into Minikube.' }
     }
@@ -122,7 +124,10 @@ try {
     foreach ($deployment in (Invoke-Cluster -n library get deployments -o name)) {
         Invoke-Cluster -n library rollout status $deployment --timeout=300s
     }
-    if (-not $SkipDemoSetup) { Initialize-LibraryDemo $directory }
+    if (-not $SkipDemoSetup) {
+        Write-Host 'Preparing demo accounts and catalog...'
+        Initialize-LibraryDemo $directory
+    }
     Invoke-Cluster -n library get 'deployments,pods,services,pvc'
     Write-Host "Open the Library with: kubectl --context $Context -n library port-forward svc/frontend 5180:80"
 }

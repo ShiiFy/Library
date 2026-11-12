@@ -21,6 +21,30 @@ namespace Library.Donations.Api.Clients
                 throw new ApiException(502, "Некорректный ответ каталога.");
             return book;
         }
+        public async Task<BookSnapshot?> FindEditionAsync(string isbn, CancellationToken ct)
+        {
+            var catalog = factory.CreateClient("Catalog");
+            for (int page = 1; ; page++)
+            {
+                using var response = await catalog.GetAsync($"api/books?page={page}&pageSize=100", ct);
+                Check(response);
+                var data = await response.Content.ReadFromJsonAsync<BookPage>(ct) ?? throw new ApiException(502, "Нет ответа каталога.");
+                var match = data.Items.FirstOrDefault(x => x.Isbn == isbn);
+                if (match != null || page * 100 >= data.TotalCount) return match;
+            }
+        }
+        private record BookPage(List<BookSnapshot> Items, int TotalCount);
+        public async Task<BookSnapshot> EnsureEditionAsync(string title, string author, string? isbn, CancellationToken ct)
+        {
+            if (isbn == null) throw new ApiException(400, "Для нового издания нужен ISBN.");
+            var existing = await FindEditionAsync(isbn, ct);
+            if (existing != null) return existing;
+            using var response = await factory.CreateClient("Catalog").PostAsJsonAsync("api/books", new { title, author, isbn }, ct);
+            if (response.StatusCode == System.Net.HttpStatusCode.Conflict && await FindEditionAsync(isbn, ct) is {} concurrent)
+                return concurrent;
+            Check(response);
+            return await response.Content.ReadFromJsonAsync<BookSnapshot>(ct) ?? throw new ApiException(502, "Нет ответа каталога.");
+        }
         public async Task<Guid> ReceiveCopyAsync(Guid donationId, Guid bookId, CancellationToken ct)
         {
             using var response = await factory.CreateClient("Inventory").PutAsJsonAsync($"api/copies/{donationId}", new

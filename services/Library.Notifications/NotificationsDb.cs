@@ -54,7 +54,7 @@ public sealed class Preferences
         NotificationKind.ReservationReady => Reservations,
         NotificationKind.FineCharged => Fines,
         NotificationKind.PaymentSucceeded or NotificationKind.PaymentFailed => Payments,
-        NotificationKind.LoanIssued => true,
+        NotificationKind.LoanIssued or NotificationKind.BookApproved => true,
         _ => false
     };
 }

@@ -9,7 +9,7 @@ public record FineQuote(Guid Id, Guid ReaderId, int AmountMinor, string Currency
 public record SettleFine(Guid PaymentId, Guid FineId, Guid ReaderId, int AmountMinor, string Currency);
 public record PaymentSettlement(Guid PaymentId, Guid FineId, bool Accepted);
 public record NotifyReader(Guid EventId, Guid ReaderId, NotificationKind Kind, string Message);
-public enum NotificationKind { ReturnReminder, ReservationReady, FineCharged, PaymentSucceeded, PaymentFailed, LoanIssued }
+public enum NotificationKind { ReturnReminder, ReservationReady, FineCharged, PaymentSucceeded, PaymentFailed, LoanIssued, BookApproved }
 
 public static class LibraryEvents
 {
