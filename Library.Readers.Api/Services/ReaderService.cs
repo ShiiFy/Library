@@ -74,7 +74,6 @@ namespace Library.Readers.Api.Services
                 Id = reader.Id,
                 FullName = reader.FullName,
                 Email = reader.Email,
-                LibraryCardNumber = reader.LibraryCardNumber,
                 IsBlocked = reader.IsBlocked,
                 CreatedAtUtc = reader.CreatedAtUtc
             };

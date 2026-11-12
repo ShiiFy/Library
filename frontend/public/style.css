@@ -346,3 +346,7 @@ dialog::backdrop { background: #21173565; }
 .auth-fields {display:grid;gap:.75rem;margin-block:1rem}.auth-fields label:not([hidden]) {display:grid;gap:.3rem}.auth-fields input {font:inherit;padding:.65rem;border:1px solid #d9d4cb;border-radius:.5rem;width:100%;box-sizing:border-box}
 .field textarea { box-sizing: border-box; width: 100%; resize: vertical; font: inherit; color: inherit; padding: .65rem; border: 1px solid #d9d4cb; border-radius: .5rem; }
 .journal-pager {display:flex;align-items:center;justify-content:center;gap:1rem;flex-wrap:wrap;margin-top:1rem}
+.notification-corner { position: fixed; right: 1rem; bottom: 1rem; z-index: 1000; display: grid; gap: .5rem; width: min(23rem, calc(100vw - 2rem)); pointer-events: none; }
+.notification-popup { pointer-events: auto; background: #fffdf7; color: #21342b; border: 1px solid #d7dbcb; border-left: 4px solid #47745c; border-radius: .7rem; box-shadow: 0 5px 20px #21342b26; padding: .9rem 1rem; display: flex; gap: 1rem; align-items: start; justify-content: space-between; overflow-wrap: anywhere; }
+.notification-popup button { background: transparent; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.reservation-heading { display: grid; gap: .35rem; }

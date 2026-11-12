@@ -26,8 +26,9 @@ namespace Library.Donations.Api.Services
                 var demand = await db.Demands.AsNoTracking().SingleOrDefaultAsync(x => x.Id == r.DemandId, ct) ?? throw new ApiException(404, "Запрос библиотеки не найден.");
                 if (!demand.IsOpen)
                     throw new ApiException(409, "Запрос библиотеки закрыт.");
-                if (demand.Isbn != null && r.Isbn != demand.Isbn)
-                    throw new ApiException(400, "ISBN предложения должен совпадать с запросом библиотеки.");
+                r.Title = demand.Title;
+                r.Author = demand.Author;
+                r.Isbn = demand.Isbn;
             }
             var item = new Donation { ReaderId = r.ReaderId, DemandId = r.DemandId, Title = r.Title.Trim(), Author = r.Author.Trim(), Isbn = r.Isbn, Condition = r.Condition.Trim() };
             db.Donations.Add(item);
@@ -51,11 +52,12 @@ namespace Library.Donations.Api.Services
         public async Task<DonationResponse> ApproveAsync(Guid id, ApproveDonationRequest r, CancellationToken ct)
         {
             var current = await Find(id, ct);
-            if (current.Status == "Approved" && current.BookId == r.BookId)
+            if (current.Status == "Approved" && (r.BookId == Guid.Empty || current.BookId == r.BookId))
                 return Map(current);
             if (current.Status != "Pending")
                 throw new ApiException(409, "Можно одобрить только новую заявку.");
-            var book = await clients.GetBookAsync(r.BookId, ct);
+            var book = r.BookId == Guid.Empty ? await clients.EnsureEditionAsync(current.Title, current.Author, current.Isbn, ct) : await clients.GetBookAsync(r.BookId, ct);
+            r.BookId = book.Id;
             if (current.Isbn != null && current.Isbn != book.Isbn)
                 throw new ApiException(400, "Выбрано другое издание: ISBN не совпадает.");
             await db.Donations.Where(x => x.Id == id && x.Status == "Pending").ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "Approved").SetProperty(x => x.BookId, (Guid?)r.BookId), ct);
@@ -97,7 +99,7 @@ namespace Library.Donations.Api.Services
             await db.SaveChangesAsync(ct);
             return await GetDemandAsync(item.Id, ct);
         }
-        private IQueryable<DemandResponse> DemandQuery() => db.Demands.AsNoTracking().Select(x => new DemandResponse { Id = x.Id, Title = x.Title, Author = x.Author, Isbn = x.Isbn, InterestedCount = x.InterestedCount, Note = x.Note, IsOpen = x.IsOpen, ReceivedCopies = db.Donations.Count(d => d.DemandId == x.Id && d.Status == "Received"), CreatedAtUtc = x.CreatedAtUtc });
+        private IQueryable<DemandResponse> DemandQuery() => db.Demands.AsNoTracking().Where(x => !x.PendingReview).Select(x => new DemandResponse { Id = x.Id, Title = x.Title, Author = x.Author, Isbn = x.Isbn, InterestedCount = x.InterestedCount, Note = x.Note, IsOpen = x.IsOpen, ReceivedCopies = db.Donations.Count(d => d.DemandId == x.Id && d.Status == "Received"), CreatedAtUtc = x.CreatedAtUtc });
         public async Task<DemandResponse> GetDemandAsync(Guid id, CancellationToken ct) => await DemandQuery().SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new ApiException(404, "Запрос библиотеки не найден.");
         public async Task<PagedResponse<DemandResponse>> ListDemandsAsync(int page, int pageSize, bool? isOpen, CancellationToken ct)
         {

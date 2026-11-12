@@ -101,7 +101,7 @@ export function createChoiceLoader(api, user, staff, signal) {
             case "readers": {
                 if (!staff) return user ? [asOption(user.profile, label(user.profile.fullName, "мой профиль"))] : [];
                 const readers = await list("readers", "/api/readers");
-                return readers.map(reader => asOption(reader, label(reader.fullName, reader.libraryCardNumber)));
+                return readers.map(reader => asOption(reader, label(reader.fullName, reader.email)));
             }
             case "books":
                 return (await books()).map(book => asOption(book, label(book.title, book.author, book.isbn)));

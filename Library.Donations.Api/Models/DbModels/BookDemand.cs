@@ -14,6 +14,8 @@ namespace Library.Donations.Api.Models.DbModels
             get; set;
         }
         public string Note { get; set; } = "";
+        public Guid? RequesterId { get; set; }
+        public bool PendingReview { get; set; }
         public bool IsOpen { get; set; } = true;
         public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     }

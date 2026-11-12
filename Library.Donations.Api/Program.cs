@@ -26,6 +26,25 @@ builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tag
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(o => { o.IncludeScopes = true; o.UseUtcTimestamp = true; o.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ"; });
 builder.Services.AddCentralRequestLogging();
+builder.Services.AddHostedService<NotificationRelay>(sp => new NotificationRelay(
+    sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<IHttpClientFactory>(),
+    sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<ILogger<NotificationRelay>>())
+{
+    Read = async (scope, ct) =>
+    {
+        var db = scope.GetRequiredService<DonationsDbContext>();
+        var approved = await db.Donations.AsNoTracking()
+            .Where(x => x.Status == "Approved" || x.Status == "Receiving" || x.Status == "Received")
+            .Select(x => new { x.Id, x.ReaderId, x.Title }).ToListAsync(ct);
+        var published = await db.Demands.AsNoTracking()
+            .Where(x => !x.PendingReview && x.RequesterId.HasValue)
+            .Select(x => new { x.Id, ReaderId = x.RequesterId!.Value, x.Title }).ToListAsync(ct);
+        return approved.Select(x => new NotificationEvent(NotificationRelay.EventId(x.Id, "donationApproved"),
+            x.ReaderId, "bookApproved", $"Библиотека приняла ваше предложение книги «{x.Title}»."))
+            .Concat(published.Select(x => new NotificationEvent(NotificationRelay.EventId(x.Id, "demandApproved"),
+                x.ReaderId, "bookApproved", $"Ваш запрос на книгу «{x.Title}» опубликован."))).ToList();
+    }
+});
 var app = builder.Build();
 await app.MigrateLibraryDatabaseAsync<DonationsDbContext>();
 app.UseLibraryAccess("Donations");

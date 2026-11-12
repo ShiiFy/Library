@@ -8,8 +8,6 @@
 
         public string Email { get; set; } = string.Empty;
 
-        public string LibraryCardNumber { get; set; } = string.Empty;
-
         public bool IsBlocked { get; set; }
 
         public DateTime CreatedAtUtc { get; set; }

@@ -1,3 +1,4 @@
+import { startNotifications } from "./notifications.js";
 import { createApi, endpoint, errorMessage, printable } from "./api.js";
 import { createSession } from "./session.js";
 import { createChoiceLoader, emptyChoices, withStatus } from "./choices.js";
@@ -71,6 +72,7 @@ const session = createSession(createApi(() => {}), current => {
     if (current?.userId === user.profile.id) user.token = current.accessToken;
 });
 const api = createApi(() => {}, session.resolve);
+const pollNotifications = startNotifications(api, () => user);
 const renderLibraryPage = createLibraryPages({ container: $("library-page"), api, el, iconElement, openAccount, openAction });
 
 function el(tag, className, content) {
@@ -145,11 +147,13 @@ async function checkAll() {
 }
 
 function setView({ scroll = true } = {}) {
+    pollNotifications();
     route = location.pathname.replace(/\/$/, "") || "/";
     if ((route === "/staff" || route.startsWith("/staff/")) && !isStaff()) {
         route = "/";
         history.replaceState(null, "", route);
     }
+    if (route === "/reader/notifications") { route = "/reader"; history.replaceState(null, "", route); }
     view = diagnostics.get(route);
     $("page-message").textContent = "";
     $("diagnostic-nav").hidden = !view;
@@ -380,7 +384,7 @@ function renderOperation() {
     $("refresh-choices").hidden = !operation.fields.some(field => field.source);
     const fields = operation.fields.map(field => {
         const label = el("label", "field", field.label);
-        const input = el(field.type === "textarea" ? "textarea" : "select");
+        const input = el(field.type === "textarea" ? "textarea" : field.type === "text" ? "input" : "select");
         const fixed = pageAction?.fixed[field.name] ?? (pageAction && field.name === "readerId" && operation.access === "session" ? user?.profile.id : undefined);
         const state = { field, input, label, fixed, items: new Map(), version: 0 };
         context.fields.set(field.name, state);
@@ -395,7 +399,12 @@ function renderOperation() {
             input.setAttribute("aria-describedby", state.note.id);
             label.append(state.note);
         } else {
-            if (field.type === "textarea") {
+            if (field.type === "text") {
+                input.maxLength = field.maxLength;
+                if (field.pattern) input.pattern = field.pattern;
+                if (fixed !== undefined) { input.value = fixed; input.readOnly = true; label.hidden = field.hidden === true; }
+                input.addEventListener("input", updateOperationAccess);
+            } else if (field.type === "textarea") {
                 input.rows = 4;
                 input.maxLength = field.maxLength;
                 input.placeholder = "Напишите, что вы думаете о книге";
