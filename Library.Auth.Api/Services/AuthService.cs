@@ -46,8 +46,18 @@ namespace Library.Auth.Api.Services
                 user.PasswordHash = passwords.HashPassword(user, r.Password);
             await readers.EnsureAsync(user, ct);
             var refresh = TokenService.NewRefresh();
-            var session = new UserSession { UserId = user.Id, RefreshHash = TokenService.Hash(refresh), ExpiresAtUtc = DateTime.UtcNow.AddDays(30), Device = r.Device };
-            db.Sessions.Add(session);
+            var now = DateTime.UtcNow;
+            var session = r.Device.StartsWith("browser:", StringComparison.Ordinal)
+                ? await db.Sessions.Where(x => x.UserId == user.Id && x.Device == r.Device
+                    && x.RevokedAtUtc == null && x.ExpiresAtUtc > now)
+                    .OrderByDescending(x => x.CreatedAtUtc).FirstOrDefaultAsync(ct)
+                : null;
+            if (session == null)
+            {
+                session = new UserSession { UserId = user.Id, Device = r.Device, ExpiresAtUtc = now.AddDays(30) };
+                db.Sessions.Add(session);
+            }
+            session.RefreshHash = TokenService.Hash(refresh);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return tokens.Issue(user, session, refresh);
