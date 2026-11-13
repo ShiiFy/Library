@@ -14,7 +14,7 @@ function Invoke-Cluster {
 }
 
 function Import-LibraryImages($Directory) {
-    $minikube = (Get-Command minikube -ErrorAction SilentlyContinue).Source
+    $minikube = (Get-Command minikube -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue).Source
     if (-not $minikube) {
         if ($env:ProgramFiles) {
             $installed = Join-Path $env:ProgramFiles 'Kubernetes/Minikube/minikube.exe'
@@ -81,7 +81,7 @@ function Initialize-LibraryDemo($Directory) {
     $port = $listener.LocalEndpoint.Port
     $listener.Stop()
 
-    $kubectl = (Get-Command kubectl -CommandType Application).Source
+    $kubectl = (Get-Command kubectl -CommandType Application -TotalCount 1).Source
     $arguments = @('--context', $Context, '-n', 'library', 'port-forward', '--address', '127.0.0.1', 'svc/frontend', "${port}:80")
     $processOptions = @{
         FilePath = $kubectl
