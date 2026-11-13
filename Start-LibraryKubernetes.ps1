@@ -78,7 +78,12 @@ function Initialize-LibraryDemo($Directory) {
     $port = $listener.LocalEndpoint.Port
     $listener.Stop()
 
-    $kubectl = (Get-Command kubectl -CommandType Application).Source
+    $kubectlCommand = Get-Command kubectl.exe -CommandType Application -ErrorAction Stop |
+        Select-Object -First 1
+    $kubectl = [string]$kubectlCommand.Source
+    if ([string]::IsNullOrWhiteSpace($kubectl)) {
+        throw 'Could not resolve kubectl.exe to a single executable path.'
+    }
     $arguments = @('--context', $Context, '-n', 'library', 'port-forward', '--address', '127.0.0.1', 'svc/frontend', "${port}:80")
     $forward = Start-Process -FilePath $kubectl -ArgumentList $arguments -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $Directory 'seed-forward.log') `
