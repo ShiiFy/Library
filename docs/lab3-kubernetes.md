@@ -24,6 +24,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Start-LibraryKubernete
 kubectl --context library-lab3 -n library port-forward --address 127.0.0.1 svc/frontend 5180:80
 ```
 
+## Проверка и развёртывание в GitHub Actions
+
+[Library CI/CD](../.github/workflows/library-ci-cd.yml) запускается при пуше в `master`, при pull request в `master` и вручную через **Actions → Library CI/CD → Run workflow**.
+
+1. **CI.** На Ubuntu собираются Docker-образы, запускается Docker Compose с чистой базой и выполняется [сквозной тест](../Test-Integration.ps1). Он проверяет API всех 13 сервисов и сценарии регистрации, бронирования, выдачи, оплаты и других операций.
+2. **CD.** Если тест прошёл, Compose останавливается, а те же образы развёртываются в Minikube. Проверка открывает фронтенд и опрашивает все 13 API через Nginx. Она также проверяет наличие книг в каталоге и демопрофиля администратора.
+
+Кластер создаётся на временной машине GitHub и удаляется после проверки. Секреты генерируются на этой машине для тестовых баз. Для запуска на своём компьютере используй команды из раздела «Развёртывание».
+
 ## Проверка на защите
 
 1. Покажи Deployments, Pods, Services, PVC и метаданные Secrets.
