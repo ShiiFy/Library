@@ -16,8 +16,11 @@ function Invoke-Cluster {
 function Import-LibraryImages($Directory) {
     $minikube = (Get-Command minikube -ErrorAction SilentlyContinue).Source
     if (-not $minikube) {
-        $minikube = Join-Path $env:ProgramFiles 'Kubernetes/Minikube/minikube.exe'
-        if (-not (Test-Path -LiteralPath $minikube)) { throw 'Minikube is not installed or is missing from PATH.' }
+        if ($env:ProgramFiles) {
+            $installed = Join-Path $env:ProgramFiles 'Kubernetes/Minikube/minikube.exe'
+            if (Test-Path -LiteralPath $installed) { $minikube = $installed }
+        }
+        if (-not $minikube) { throw 'Minikube is not installed or is missing from PATH.' }
     }
 
     & ./Setup-Integration.ps1
@@ -80,9 +83,17 @@ function Initialize-LibraryDemo($Directory) {
 
     $kubectl = (Get-Command kubectl -CommandType Application).Source
     $arguments = @('--context', $Context, '-n', 'library', 'port-forward', '--address', '127.0.0.1', 'svc/frontend', "${port}:80")
-    $forward = Start-Process -FilePath $kubectl -ArgumentList $arguments -PassThru -WindowStyle Hidden `
-        -RedirectStandardOutput (Join-Path $Directory 'seed-forward.log') `
-        -RedirectStandardError (Join-Path $Directory 'seed-forward-error.log')
+    $processOptions = @{
+        FilePath = $kubectl
+        ArgumentList = $arguments
+        PassThru = $true
+        RedirectStandardOutput = Join-Path $Directory 'seed-forward.log'
+        RedirectStandardError = Join-Path $Directory 'seed-forward-error.log'
+    }
+    if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+        $processOptions.WindowStyle = 'Hidden'
+    }
+    $forward = Start-Process @processOptions
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(30)
         $connected = $false

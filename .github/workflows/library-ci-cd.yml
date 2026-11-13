@@ -1,0 +1,104 @@
+name: Library CI/CD
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-deploy:
+    name: Test with Compose and deploy to Minikube
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: library-ci
+      MINIKUBE_PROFILE: library-ci
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: "CI: Build images and start Docker Compose"
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path ".run/demo/$env:COMPOSE_PROJECT_NAME" -Force | Out-Null
+          ./Start-Library.ps1 -ProjectName $env:COMPOSE_PROJECT_NAME -SkipDemoSetup
+
+      - name: "CI: Run integration tests"
+        shell: pwsh
+        run: ./Test-Integration.ps1 -ProjectName $env:COMPOSE_PROJECT_NAME
+
+      - name: Docker Compose diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          if [[ -f .env ]]; then
+            docker compose ps -a
+            docker compose logs --tail=30
+          fi
+
+      - name: Stop Docker Compose before starting Minikube
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f .env ]]; then
+            docker compose down --volumes
+          fi
+
+      - name: "CD: Start a temporary Kubernetes cluster"
+        shell: bash
+        run: minikube start -p "$MINIKUBE_PROFILE" --driver=docker --container-runtime=containerd --cpus=2 --memory=4096 --wait-timeout=5m
+
+      - name: "CD: Deploy the tested images"
+        shell: pwsh
+        run: ./Start-LibraryKubernetes.ps1 -Context $env:MINIKUBE_PROFILE
+
+      - name: "CD: Verify the deployed frontend and all API routes"
+        shell: bash
+        run: |
+          base_url=http://127.0.0.1:5180
+          forward_log="$RUNNER_TEMP/library-port-forward.log"
+          kubectl --context "$MINIKUBE_PROFILE" -n library port-forward \
+            --address 127.0.0.1 svc/frontend 5180:80 >"$forward_log" 2>&1 &
+          forward_pid=$!
+          trap 'kill "$forward_pid" 2>/dev/null || true' EXIT
+
+          if ! curl --silent --show-error --fail --retry 20 --retry-connrefused \
+            --retry-max-time 60 --max-time 5 --output /dev/null "$base_url/"; then
+            cat "$forward_log"
+            exit 1
+          fi
+
+          for service in auth readers catalog inventory reviews reservations loans notifications fines payments donations recommendations logging; do
+            curl --silent --show-error --fail --max-time 15 --output /dev/null "$base_url/backend/$service/ready"
+            echo "Ready: $service"
+          done
+
+          curl --silent --show-error --fail --max-time 15 "$base_url/backend/catalog/api/books?pageSize=1" |
+            jq -e '.totalCount > 0 and (.items | length == 1)'
+          curl --silent --show-error --fail --max-time 15 "$base_url/demo/profiles.json" |
+            jq -e 'any(.[]; .key == "irina" and .role == "admin")'
+
+      - name: Kubernetes diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          if kubectl --context "$MINIKUBE_PROFILE" --request-timeout=5s get namespace library >/dev/null 2>&1; then
+            kubectl --context "$MINIKUBE_PROFILE" -n library get pods,services,deployments,pvc
+            kubectl --context "$MINIKUBE_PROFILE" -n library get events --sort-by=.lastTimestamp
+          fi
+
+      - name: Remove the temporary Minikube cluster
+        if: always()
+        shell: bash
+        run: |
+          if command -v minikube >/dev/null; then
+            minikube delete -p "$MINIKUBE_PROFILE"
+          fi
