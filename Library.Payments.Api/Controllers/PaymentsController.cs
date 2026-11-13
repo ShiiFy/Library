@@ -30,6 +30,13 @@ public class PaymentsController(IPaymentService service) : ControllerBase
     public async Task<ActionResult<PagedResponse<PaymentResponse>>> GetList(
         [FromQuery] GetPaymentsRequest request, CancellationToken ct) => Ok(await service.GetListAsync(request, ct));
 
+    [HttpPost("{id:guid}/reject")]
+    public async Task<ActionResult<PaymentResponse>> Reject(Guid id, CancellationToken ct)
+    {
+        var payment = await service.RejectAsync(id, ct);
+        return payment == null ? NotFound() : Ok(payment);
+    }
+
     [HttpPost("{id:guid}/confirm")]
     public async Task<ActionResult<PaymentResponse>> Confirm( Guid id, CancellationToken ct)
     {

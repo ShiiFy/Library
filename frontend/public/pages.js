@@ -313,13 +313,13 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
             const payments = () => list("payments", "/api/payments", query);
             showInto(finesBody, async () => {
                 const [fineRows, paymentRows] = await Promise.all([fines(), payments().catch(() => null)]);
-                const requested = new Set(paymentRows?.map(payment => payment.fineId));
+                const requested = new Set(paymentRows?.filter(p => !active(p, "Rejected")).map(payment => payment.fineId));
                 return records(fineRows, fine => ({
                     title: fine.reason,
                     detail: line(`Сумма ${money.format(fine.amount)}`, shortDate(fine.createdAtUtc)),
                     status: withStatus(fine),
                     control: !staff && paymentRows && active(fine, "Unpaid") && !requested.has(fine.id)
-                        && action("pay", { ...own, fineId: fine.id }, "Оплатить"),
+                        && actions(action("pay", { ...own, fineId: fine.id }), action("pay-cash", { ...own, fineId: fine.id })),
                 }), "Штрафов нет.");
             });
             showInto(paymentsBody, async () => {
@@ -327,10 +327,10 @@ export function createLibraryPages({ container, api, el, iconElement, openAccoun
                 const reasons = new Map(fineRows.map(fine => [fine.id, fine.reason]));
                 return records(paymentRows, payment => ({
                     title: reasons.get(payment.fineId) ?? "Оплата штрафа",
-                    detail: line(`Сумма ${money.format(payment.amount)}`, shortDate(payment.createdAtUtc)),
+                    detail: line(`Сумма ${money.format(payment.amount)}`, payment.method === "Online" ? "Онлайн" : payment.method === "Cash" ? "Наличными" : "", shortDate(payment.createdAtUtc)),
                     status: withStatus(payment),
-                    control: staff && active(payment, "PendingSettlement")
-                        && action("confirm-payment", { readerId: owner, paymentId: payment.id }, "Подтвердить"),
+                    control: staff && active(payment, "PendingSettlement", "Confirming")
+                        && actions(action("confirm-payment", { readerId: owner, paymentId: payment.id }, "Подтвердить"), ...(active(payment, "PendingSettlement") ? [action("reject-payment", { readerId: owner, paymentId: payment.id }, "Отклонить")] : [])),
                 }), "Платежей пока нет.");
             });
         }

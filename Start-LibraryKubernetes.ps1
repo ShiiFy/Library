@@ -81,11 +81,11 @@ function Initialize-LibraryDemo($Directory) {
     $port = $listener.LocalEndpoint.Port
     $listener.Stop()
 
-    $kubectlCommand = Get-Command kubectl.exe -CommandType Application -ErrorAction Stop |
+    $kubectlCommand = Get-Command kubectl -CommandType Application -ErrorAction Stop |
         Select-Object -First 1
     $kubectl = [string]$kubectlCommand.Source
     if ([string]::IsNullOrWhiteSpace($kubectl)) {
-        throw 'Could not resolve kubectl.exe to a single executable path.'
+        throw 'Could not resolve kubectl to a single executable path.'
     }
     $arguments = @('--context', $Context, '-n', 'library', 'port-forward', '--address', '127.0.0.1', 'svc/frontend', "${port}:80")
     $processOptions = @{

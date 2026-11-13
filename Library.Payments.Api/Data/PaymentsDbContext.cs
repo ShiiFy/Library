@@ -16,7 +16,7 @@ public class PaymentsDbContext(DbContextOptions<PaymentsDbContext> options) : Db
         entity.Property(x => x.Amount).HasPrecision(18, 2);
         entity.Property(x => x.Status).HasMaxLength(40).IsRequired();
         entity.HasIndex(x => x.IdempotencyKey).IsUnique();
-        entity.HasIndex(x => x.FineId).IsUnique();
+        entity.HasIndex(x => x.FineId).IsUnique().HasFilter("\"Status\" <> 'Rejected'");
         entity.HasIndex(x => x.ReaderId);
     }
 }

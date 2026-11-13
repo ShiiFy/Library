@@ -8,7 +8,7 @@ const statuses = {
     available: "Свободен", reserved: "Забронирован", onloan: "На руках", active: "На руках",
     returned: "Возвращён", lost: "Потерян", waiting: "В очереди", ready: "Готова к выдаче",
     unpaid: "К оплате", paid: "Оплачен", cancelled: "Отменён", pendingsettlement: "Ожидает подтверждения",
-    pending: "На рассмотрении", approved: "Одобрено", receiving: "Принимается",
+    confirming: "Подтверждается", pending: "На рассмотрении", approved: "Одобрено", receiving: "Принимается",
     collected: "Выдана", expired: "Срок истёк", rejected: "Отклонено", received: "Принято",
     succeeded: "Проведён", failed: "Ошибка оплаты", delivered: "Доставлено", suppressed: "Отключено",
 };
@@ -148,12 +148,12 @@ export function createChoiceLoader(api, user, staff, signal) {
                 const rows = await fines(parent);
                 const unpaid = source === "payableFines" ? rows.filter(fine => state(fine) === "unpaid") : rows;
                 const withPayment = source === "payableFines" && unpaid.length
-                    ? new Set((await payments(parent)).map(payment => payment.fineId)) : new Set();
+                    ? new Set((await payments(parent)).filter(p => state(p) !== "rejected").map(payment => payment.fineId)) : new Set();
                 return unpaid.filter(fine => !withPayment.has(fine.id)).map(fine =>
                     asOption(fine, label(fine.reason, money.format(fine.amount), withStatus(fine), shortDate(fine.createdAtUtc))));
             }
             case "pendingPayments": {
-                const rows = (await payments(parent)).filter(payment => state(payment) === "pendingsettlement");
+                const rows = (await payments(parent)).filter(payment => ["pendingsettlement","confirming"].includes(state(payment)));
                 if (!rows.length) return [];
                 const reasons = new Map((await fines(parent).catch(() => [])).map(fine => [fine.id, fine.reason]));
                 return rows.map(payment => asOption(payment, label(reasons.get(payment.fineId) ?? "Оплата штрафа",

@@ -44,6 +44,8 @@ namespace Library.Payments.Api.Migrations
                     b.Property<Guid>("ReaderId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Method").IsRequired().HasColumnType("text");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -51,8 +53,7 @@ namespace Library.Payments.Api.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("FineId")
-                        .IsUnique();
+                    b.HasIndex("FineId").IsUnique().HasFilter("\"Status\" <> 'Rejected'");
 
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();

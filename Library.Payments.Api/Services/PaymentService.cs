@@ -19,11 +19,12 @@ public class PaymentService(PaymentsDbContext db, FinesClient fines,
         if (request.FineId == Guid.Empty || request.IdempotencyKey == Guid.Empty)
             throw new ApiException(400, "Укажите FineId и IdempotencyKey.");
 
+        if (request.Method is not ("Online" or "Cash")) throw new ApiException(400, "Выберите способ оплаты.");
         var existing = await db.Payments.AsNoTracking()
             .SingleOrDefaultAsync(x => x.IdempotencyKey == request.IdempotencyKey, ct);
         if (existing is not null) return (Replay(existing, request), false);
 
-        if (await db.Payments.AnyAsync(x => x.FineId == request.FineId, ct))
+        if (await db.Payments.AnyAsync(x => x.FineId == request.FineId && x.Status != "Rejected", ct))
             throw new ApiException(409, "Для штрафа уже зарегистрирована платёжная заявка.");
 
         var fine = await fines.GetAsync(request.FineId, ct);
@@ -35,6 +36,7 @@ public class PaymentService(PaymentsDbContext db, FinesClient fines,
             IdempotencyKey = request.IdempotencyKey,
             FineId = fine.Id,
             ReaderId = fine.ReaderId,
+            Method = request.Method,
             Amount = fine.Amount
         };
         db.Payments.Add(payment);
@@ -74,15 +76,24 @@ public class PaymentService(PaymentsDbContext db, FinesClient fines,
         return new(rows.Select(Map).ToList(), count, request.Page, request.PageSize);
     }
 
+    public async Task<PaymentResponse?> RejectAsync(Guid id, CancellationToken ct)
+    {
+        await db.Payments.Where(x => x.Id == id && x.Status == "PendingSettlement")
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "Rejected"), ct);
+        var result = await GetAsync(id, ct);
+        if (result != null && result.Status != "Rejected") throw new ApiException(409, "Решение уже принято.");
+        return result;
+    }
+
     private static PaymentResponse Replay(Payment payment, CreatePaymentRequest request)
     {
-        if (payment.FineId != request.FineId)
+        if (payment.FineId != request.FineId || payment.Method != request.Method)
             throw new ApiException(409, "Этот ключ повтора уже использован для другого штрафа.");
         return Map(payment);
     }
 
     private static PaymentResponse Map(Payment p) =>
-        new(p.Id, p.FineId, p.ReaderId, p.Amount, p.Status, p.CreatedAtUtc);
+        new(p.Id, p.FineId, p.ReaderId, p.Amount, p.Status, p.CreatedAtUtc, p.Method);
 
     public async Task<PaymentResponse?> ConfirmAsync(
     Guid id,
@@ -109,13 +120,19 @@ public class PaymentService(PaymentsDbContext db, FinesClient fines,
                 "Платёжная заявка отклонена.");
         }
 
-        if (payment.Status != "PendingSettlement")
+        if (payment.Status is not ("PendingSettlement" or "Confirming"))
         {
             throw new ApiException(
                 409,
                 "Текущее состояние заявки не допускает подтверждение.");
         }
 
+        if (payment.Status == "PendingSettlement")
+        {
+            var claimed = await db.Payments.Where(x => x.Id == id && x.Status == "PendingSettlement")
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "Confirming"), ct);
+            if (claimed == 0) return await ConfirmAsync(id, ct);
+        }
         var settled = await fines.SettleAsync(
             payment.FineId,
             payment.Id,
@@ -127,7 +144,7 @@ public class PaymentService(PaymentsDbContext db, FinesClient fines,
             await db.Payments
                 .Where(x =>
                     x.Id == id &&
-                    x.Status == "PendingSettlement")
+                    x.Status == "Confirming")
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(x => x.Status, "Rejected"),
                     ct);
@@ -140,7 +157,7 @@ public class PaymentService(PaymentsDbContext db, FinesClient fines,
         await db.Payments
             .Where(x =>
                 x.Id == id &&
-                x.Status == "PendingSettlement")
+                x.Status == "Confirming")
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(x => x.Status, "Succeeded"),
                 ct);

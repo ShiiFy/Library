@@ -97,9 +97,15 @@ export const services = [
     ] },
     { key: "payments", name: "Payments", port: 7259, description: "Учебная оплата штрафов", icon: "card", group: "finance", operations: [
         read("Список платежей", "/api/payments?pageSize=10"),
-        action("pay", { ...write("Оплатить штраф", "/api/payments", "session",
-            [readerId, pick("fineId", "Неоплаченный штраф", "payableFines", "readerId")],
-            values => ({ fineId: values.fineId, idempotencyKey: crypto.randomUUID() })), submitLabel: "Создать платёж" }),
+        ...[["pay", "Оплатить онлайн", "Online"], ["pay-cash", "Уже оплачено наличными", "Cash"]].map(([id, label, method]) =>
+            action(id, { ...write(label, "/api/payments", "session", [
+                readerId, pick("fineId", "Штраф", "payableFines", "readerId"),
+                ...(method === "Online" ? [textField("testCard", "Введите номер учебной карты: 4242 4242 4242 4242", 19,
+                    { pattern: "4242 ?4242 ?4242 ?4242" })] : []),
+            ], values => ({ fineId: values.fineId, method, idempotencyKey: crypto.randomUUID() })),
+            submitLabel: method === "Online" ? "Отправить учебную оплату" : "Сообщить об оплате наличными" })),
+        action("reject-payment", write("Отклонить оплату", "/api/payments/{paymentId}/reject", "staff",
+            [readerId, pick("paymentId", "Платёж", "pendingPayments", "readerId")], () => undefined)),
         action("confirm-payment", { ...write("Подтвердить платёж", "/api/payments/{paymentId}/confirm", "staff",
             [readerId, pick("paymentId", "Платёж к подтверждению", "pendingPayments", "readerId")], () => undefined),
         submitLabel: "Подтвердить платёж" }),
